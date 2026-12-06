@@ -100,7 +100,7 @@ html, body {
 
 #crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; background: rgba(255,255,255,.7); transform: translate(-2px, -2px); display: none; }
 #hud.fp #crosshair { display: block; }
-#help-tip { position: absolute; bottom: 10px; left: 14px; font-family: 'Silkscreen', monospace; font-size: 11px; opacity: 0.6; text-shadow: 1px 1px 0 #000; }
+#help-tip { position: absolute; bottom: 10px; left: 14px; font-family: 'Silkscreen', monospace; font-size: 13px; opacity: 0.8; transition: opacity 1s, color 1s; text-shadow: 1px 1px 0 #000; }
 
 /* ── Panels ── */
 .panel, .title-card {
@@ -164,3 +164,5 @@ button.primary:hover { background: #c87526; }
   #menu .cols { grid-template-columns: 1fr; }
   #compass { width: 220px; }
 }
+#help-tip.pulse { opacity: 1; color: #ffd27a; animation: tip-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes tip-pulse { from { transform: translateY(0); } to { transform: translateY(-3px); } }

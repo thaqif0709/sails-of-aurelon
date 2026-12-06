@@ -3,6 +3,7 @@ import './ui/style.css';
 import { PixelPipeline } from './render/pixel';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
+import { floraUniforms } from './world/flora';
 import { buildIslands, ISLANDS, nearestIsland, terrainHeight } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
@@ -195,6 +196,8 @@ function setSail() {
   player.camPitch = -0.2;
   if (params.get('offline') !== '1') link.connect(profile.name, lookPayload(), profile.sea);
   toast('Dawnwatch', 'The Shallows', 4500);
+  $('help-tip').classList.add('pulse');
+  window.setTimeout(() => $('help-tip').classList.remove('pulse'), 12000);
   discovered.add('Dawnwatch');
   saveDiscovered();
 }
@@ -232,7 +235,12 @@ $('menu-close').onclick = () => openMenu(false);
 window.addEventListener('keydown', (e) => {
   if (!playing) return;
   if (e.code === 'Tab') { e.preventDefault(); openMenu(menuEl.classList.contains('hidden')); }
-  if (e.code === 'Escape' && !menuEl.classList.contains('hidden')) openMenu(false);
+  if (e.code === 'Escape') openMenu(menuEl.classList.contains('hidden'));
+});
+// Esc while the pointer is locked only unlocks it (the browser eats the key), so treat
+// losing the lock during play as a request for the menu, the way most games pause.
+document.addEventListener('pointerlockchange', () => {
+  if (playing && !document.pointerLockElement && menuEl.classList.contains('hidden')) openMenu(true);
 });
 const resButtons = [...document.querySelectorAll<HTMLButtonElement>('#res-seg button')];
 function setRes(h: number) {
@@ -303,6 +311,8 @@ function frame(now: number) {
   const wa = -0.9 + Math.sin(t * 0.004) * 0.6 + Math.sin(t * 0.011) * 0.2;
   wind.dir.set(Math.sin(wa), -Math.cos(wa));
   wind.strength = 0.75 + 0.2 * Math.sin(t * 0.017);
+  floraUniforms.uWindDir.value.copy(wind.dir);
+  floraUniforms.uWindStrength.value = wind.strength;
   sea.scale = 0.85 + 0.25 * Math.sin(t * 0.006 + 1);
 
   // Local sailor.

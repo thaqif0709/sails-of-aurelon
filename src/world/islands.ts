@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, rng } from './noise';
 import { calmZones, WAVE_GLSL, waveUniforms, islandUniform, sea } from './waves';
 import type { Look } from './daycycle';
 import { toonMaterial } from '../render/materials';
+import * as F from './flora';
 
 export type IslandKind = 'outpost' | 'palms' | 'rocky' | 'ruins' | 'atoll' | 'shrine';
 
@@ -137,6 +137,8 @@ function buildTerrain(i: Island): THREE.BufferGeometry {
     const h = (p[1] + q[1] + r[1]) / 3;
     const slope = 1 - Math.abs(nrm.y);
     const color = terrainColor(i, h, slope, (p[0] + q[0] + r[0]) / 3, (p[2] + q[2] + r[2]) / 3);
+    const jit = 0.95 + (((Math.imul(Math.floor(p[0] * 7.3 + p[2] * 3.1) | 0, 2654435761) >>> 0) % 1000) / 1000) * 0.1;
+    color.multiplyScalar(jit);
     pos.push(...p, ...q, ...r);
     for (let k = 0; k < 3; k++) col.push(color.r, color.g, color.b);
   };
@@ -166,48 +168,6 @@ function colorize(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
   return geo;
 }
 
-function palmGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  let x = 0, y = 0;
-  const segs = 5;
-  for (let s = 0; s < segs; s++) {
-    const seg = new THREE.CylinderGeometry(0.32 - s * 0.035, 0.38 - s * 0.035, 1.6, 5, 1);
-    const lean = s * 0.09;
-    seg.rotateZ(-lean);
-    seg.translate(x + Math.sin(lean) * 0.8, y + 0.8, 0);
-    parts.push(colorize(seg, s % 2 ? '#8a6a44' : '#7a5c3a'));
-    x += Math.sin(lean) * 1.6;
-    y += Math.cos(lean) * 1.55;
-  }
-  for (let f = 0; f < 7; f++) {
-    const frond = new THREE.ConeGeometry(0.75, 4.2, 3, 1);
-    frond.scale(1, 1, 0.18);
-    frond.translate(0, 2.1, 0);
-    frond.rotateZ(Math.PI / 2 + 0.55 + (f % 2) * 0.25);
-    frond.rotateY((f / 7) * Math.PI * 2);
-    frond.translate(x, y, 0);
-    parts.push(colorize(frond, f % 2 ? '#3f8a3a' : '#4fa043'));
-  }
-  const coco = new THREE.IcosahedronGeometry(0.35, 0);
-  coco.translate(x + 0.3, y - 0.3, 0.2);
-  parts.push(colorize(coco, '#5a3e22'));
-  return mergeGeometries(parts)!;
-}
-
-function bushGeometry(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1.2, 0);
-  g.scale(1.2, 0.8, 1.1);
-  g.translate(0, 0.5, 0);
-  return colorize(g, '#467f3a');
-}
-
-function rockGeometry(): THREE.BufferGeometry {
-  const g = new THREE.DodecahedronGeometry(1.4, 0);
-  g.scale(1.3, 0.8, 1);
-  g.translate(0, 0.3, 0);
-  return colorize(g, '#857a6c');
-}
-
 /** Toon-lit material for emissive glow objects (lanterns, crystals). */
 function glowMaterial(hex: string) {
   return new THREE.MeshBasicMaterial({ color: hex, fog: true });
@@ -225,62 +185,72 @@ export function buildIslands(): IslandsHandle {
   const mat = toonMaterial({ vertexColors: true });
   const propMat = toonMaterial({ vertexColors: true });
 
-  const palms: THREE.Matrix4[] = [];
-  const bushes: THREE.Matrix4[] = [];
-  const rocks: THREE.Matrix4[] = [];
+  type Inst = { m: THREE.Matrix4; c?: THREE.Color };
+  const lists: Record<string, Inst[]> = {};
+  const put = (key: string, m: THREE.Matrix4, c?: THREE.Color) => (lists[key] ??= []).push({ m: m.clone(), c });
   const glows: { mesh: THREE.Mesh; base: number; mat: THREE.MeshBasicMaterial }[] = [];
   const spinners: { obj: THREE.Object3D; speed: number; bob?: number; baseY?: number }[] = [];
   const beams: Beam[] = [];
   const lanternLights: THREE.PointLight[] = [];
 
-  const m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-
   for (const isl of ISLANDS) {
     const terrain = new THREE.Mesh(buildTerrain(isl), mat);
     terrain.name = isl.name;
+    terrain.receiveShadow = true;
     group.add(terrain);
 
-    const rand = rng(isl.seed * 977);
-    const tries = Math.floor(isl.r * isl.r * 0.035);
-    for (let t = 0; t < tries; t++) {
-      const ang = rand() * Math.PI * 2;
-      const rad = Math.sqrt(rand()) * isl.r * 1.05;
-      const x = isl.x + Math.cos(ang) * rad;
-      const z = isl.z + Math.sin(ang) * rad;
-      const h = terrainHeight(x, z);
-      const slope = Math.abs(terrainHeight(x + 1.5, z) - h) + Math.abs(terrainHeight(x, z + 1.5) - h);
-      if (h < 1.4 || slope > 1.6) continue;
-      if (isl.kind === 'outpost' && Math.hypot(x - isl.x, z - (isl.z + 30)) < 26) continue; // keep the village clear
-      const roll = rand();
-      const s = 0.8 + rand() * 0.5;
-      q.setFromAxisAngle(up, rand() * Math.PI * 2);
-      m4.compose(new THREE.Vector3(x, h - 0.2, z), q, new THREE.Vector3(s, s, s));
-      if (isl.kind === 'rocky') {
-        if (roll < 0.25) rocks.push(m4.clone());
-        else if (roll < 0.35) bushes.push(m4.clone());
-      } else if (roll < (isl.kind === 'ruins' ? 0.1 : 0.32) && h < isl.h * 0.85) palms.push(m4.clone());
-      else if (roll < 0.5) bushes.push(m4.clone());
-      else if (roll < 0.58) rocks.push(m4.clone());
-    }
+    scatterFlora(isl, put);
 
     if (isl.kind === 'outpost') buildOutpost(isl, group, propMat, glows, beams, lanternLights);
     if (isl.kind === 'ruins') buildRuins(isl, group, propMat, glows, spinners);
     if (isl.kind === 'shrine') buildShrine(isl, group, propMat, glows);
   }
 
-  const addInstances = (geo: THREE.BufferGeometry, list: THREE.Matrix4[]) => {
-    if (!list.length) return;
-    const im = new THREE.InstancedMesh(geo, propMat, list.length);
-    list.forEach((m, k) => im.setMatrixAt(k, m));
-    im.instanceMatrix.needsUpdate = true;
-    im.computeBoundingSphere();
-    group.add(im);
+  const still = propMat;
+  const kinds: Record<string, { geo: THREE.BufferGeometry; mat: THREE.Material; shadow?: boolean }> = {
+    palm: { geo: F.palmGeometry(3), mat: F.floraMaterial({ sway: 0.05, swayFrom: 5.5, stiff: 1.6 }), shadow: true },
+    palm2: { geo: F.palmGeometry(8), mat: F.floraMaterial({ sway: 0.05, swayFrom: 5.5, stiff: 1.6 }), shadow: true },
+    tree: { geo: F.treeGeometry(4), mat: F.floraMaterial({ sway: 0.035, swayFrom: 2.5, stiff: 1.3 }), shadow: true },
+    tree2: { geo: F.treeGeometry(12), mat: F.floraMaterial({ sway: 0.035, swayFrom: 2.5, stiff: 1.3 }), shadow: true },
+    bush: { geo: F.bushGeometry(2), mat: F.floraMaterial({ sway: 0.05, swayFrom: 0.3 }) },
+    bush2: { geo: F.bushGeometry(6), mat: F.floraMaterial({ sway: 0.05, swayFrom: 0.3 }) },
+    berry: { geo: F.bushGeometry(9, true), mat: F.floraMaterial({ sway: 0.05, swayFrom: 0.3 }) },
+    rock: { geo: F.rockGeometry(1, false), mat: still },
+    mossRock: { geo: F.rockGeometry(2, true), mat: still },
+    grass: { geo: F.grassTuftGeometry(), mat: F.floraMaterial({ sway: 0.32, stiff: 1.5, fade: [70, 110], doubleSide: true }) },
+    fern: { geo: F.fernGeometry(), mat: F.floraMaterial({ sway: 0.14, stiff: 1.4, fade: [80, 120], doubleSide: true }) },
+    flowerW: { geo: F.flowerGeometry('#f4f1ea'), mat: F.floraMaterial({ sway: 0.25, stiff: 1.5, fade: [60, 95], doubleSide: true }) },
+    flowerY: { geo: F.flowerGeometry('#f6c93c'), mat: F.floraMaterial({ sway: 0.25, stiff: 1.5, fade: [60, 95], doubleSide: true }) },
+    flowerP: { geo: F.flowerGeometry('#ee8fb4'), mat: F.floraMaterial({ sway: 0.25, stiff: 1.5, fade: [60, 95], doubleSide: true }) },
+    flowerR: { geo: F.flowerGeometry('#e0503e'), mat: F.floraMaterial({ sway: 0.25, stiff: 1.5, fade: [60, 95], doubleSide: true }) },
+    flowerB: { geo: F.flowerGeometry('#7c8ff0'), mat: F.floraMaterial({ sway: 0.25, stiff: 1.5, fade: [60, 95], doubleSide: true }) },
+    pebbles: { geo: F.pebbleGeometry(), mat: F.floraMaterial({ sway: 0, fade: [50, 80] }) },
+    shell: { geo: F.shellGeometry(), mat: F.floraMaterial({ sway: 0, fade: [40, 65], doubleSide: true }) },
+    starfish: { geo: F.starfishGeometry(), mat: F.floraMaterial({ sway: 0, fade: [40, 65], doubleSide: true }) },
+    driftwood: { geo: F.driftwoodGeometry(), mat: still },
   };
-  addInstances(palmGeometry(), palms);
-  addInstances(bushGeometry(), bushes);
-  addInstances(rockGeometry(), rocks);
+  for (const [key, list] of Object.entries(lists)) {
+    const k = kinds[key];
+    if (!k || !list.length) continue;
+    // One instanced mesh per island per kind would cull better, but a kind's list spans
+    // islands; split by island so off-screen islands are skipped.
+    const byIsland = new Map<number, Inst[]>();
+    for (const it of list) {
+      const e = it.m.elements;
+      const ni = nearestIndex(e[12], e[14]);
+      (byIsland.get(ni) ?? byIsland.set(ni, []).get(ni)!).push(it);
+    }
+    for (const part of byIsland.values()) {
+      const im = new THREE.InstancedMesh(k.geo, k.mat, part.length);
+      const white = new THREE.Color(1, 1, 1);
+      part.forEach((it, n) => { im.setMatrixAt(n, it.m); im.setColorAt(n, it.c ?? white); });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      im.castShadow = !!k.shadow;
+      group.add(im);
+    }
+  }
 
   const foam = buildShoreFoam();
   group.add(foam.mesh);
@@ -289,6 +259,7 @@ export function buildIslands(): IslandsHandle {
     group,
     lanternLights,
     update(time, _dt, look, sunDir) {
+      F.floraUniforms.uFloraTime.value = time;
       foam.uniforms.uTime.value = time;
       foam.uniforms.uSeaScale.value = sea.scale;
       foam.uniforms.uFoam.value.copy(look.foam);
@@ -587,4 +558,97 @@ export function chunk2(a: number[]): THREE.Vector2[] {
   const out: THREE.Vector2[] = [];
   for (let k = 0; k < a.length; k += 2) out.push(new THREE.Vector2(a[k], a[k + 1]));
   return out;
+}
+
+function nearestIndex(x: number, z: number): number {
+  let best = 0, bd = Infinity;
+  ISLANDS.forEach((i, k) => { const d = Math.hypot(x - i.x, z - i.z) - i.r; if (d < bd) { bd = d; best = k; } });
+  return best;
+}
+
+const GRASS_TINTS = ['#6fae4e', '#82bc56', '#5a9a44', '#94c45e', '#6aa64a'].map((h) => new THREE.Color(h));
+const FERN_TINTS = ['#3f8a3e', '#4f9a44', '#36773a'].map((h) => new THREE.Color(h));
+const BUSH_TINTS = ['#4a8a3c', '#3d7a3a', '#5a9a46', '#6a9a3e'].map((h) => new THREE.Color(h));
+const ROCK_TINTS = ['#8a7f70', '#7a7266', '#9a9080', '#857a6c'].map((h) => new THREE.Color(h));
+const FLOWERS = ['flowerW', 'flowerY', 'flowerP', 'flowerR', 'flowerB'];
+
+/** Scatter plants and clutter over one island, by height band and slope. */
+function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THREE.Color) => void) {
+  const rand = rng(isl.seed * 977);
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const v = new THREE.Vector3();
+  const sc = new THREE.Vector3();
+  const pick = <T,>(a: T[]) => a[Math.floor(rand() * a.length)];
+  const village = (x: number, z: number) => isl.kind === 'outpost' && Math.hypot(x - isl.x, z - (isl.z + 30)) < 26;
+  const place = (key: string, x: number, y: number, z: number, s: number, c?: THREE.Color, sy = s) => {
+    q.setFromAxisAngle(up, rand() * Math.PI * 2);
+    m4.compose(v.set(x, y, z), q, sc.set(s, sy, s));
+    put(key, m4, c);
+  };
+  const sample = (spread: number) => {
+    const ang = rand() * Math.PI * 2;
+    const rad = Math.sqrt(rand()) * isl.r * spread;
+    const x = isl.x + Math.cos(ang) * rad, z = isl.z + Math.sin(ang) * rad;
+    const h = terrainHeight(x, z);
+    const slope = Math.abs(terrainHeight(x + 1.5, z) - h) + Math.abs(terrainHeight(x, z + 1.5) - h);
+    return { x, z, h, slope };
+  };
+  const area = isl.r * isl.r;
+  const rocky = isl.kind === 'rocky';
+  const grassy = (h: number) => h > 1.7 && (isl.kind === 'ruins' || h < isl.h * 0.82);
+
+  // Big things: trees, palms, bushes, rocks.
+  const big = Math.floor(area * 0.035);
+  for (let t = 0; t < big; t++) {
+    const { x, z, h, slope } = sample(1.05);
+    if (h < 1.4 || slope > 1.6 || village(x, z)) continue;
+    const roll = rand();
+    const s = 0.8 + rand() * 0.5;
+    const y = h - 0.2;
+    if (rocky) {
+      if (roll < 0.25) place(rand() < 0.5 ? 'mossRock' : 'rock', x, y, z, s, pick(ROCK_TINTS));
+      else if (roll < 0.35) place('bush', x, y, z, s * 0.8, pick(BUSH_TINTS));
+      continue;
+    }
+    const treeIsle = isl.kind === 'outpost' || isl.kind === 'ruins' || isl.kind === 'shrine';
+    const palmZone = h < isl.h * 0.55 || !treeIsle;
+    if (roll < (isl.kind === 'ruins' ? 0.14 : 0.32) && h < isl.h * 0.85) {
+      if (palmZone && rand() < (treeIsle ? 0.4 : 0.85)) place(rand() < 0.5 ? 'palm' : 'palm2', x, y, z, s);
+      else place(rand() < 0.5 ? 'tree' : 'tree2', x, y, z, s * 1.05);
+    } else if (roll < 0.5) place(pick(['bush', 'bush2', 'bush', 'berry']), x, y, z, s * 0.85, pick(BUSH_TINTS));
+    else if (roll < 0.58) place(rand() < 0.6 ? 'mossRock' : 'rock', x, y, z, s * 0.8, pick(ROCK_TINTS));
+  }
+
+  // Ground cover: grass everywhere it is green, ferns in clumps, flowers in patches.
+  const cover = Math.floor(area * (rocky ? 0.12 : 0.55));
+  for (let t = 0; t < cover; t++) {
+    const { x, z, h, slope } = sample(1.0);
+    if (slope > 2.2 || village(x, z) && rand() < 0.7) continue;
+    if (!grassy(h) && !(rocky && h > 1.5 && slope < 1.2)) continue;
+    const n = fbm(x * 0.05, z * 0.05, isl.seed + 3, 2);
+    const y = h - 0.05;
+    const roll = rand();
+    if (roll < 0.1 && n > 0.45) place(pick(FLOWERS.slice(0, isl.kind === 'ruins' ? 2 : 5)), x, y, z, 1.4 + rand() * 0.8);
+    else if (roll < 0.13 && n < 0.45) place('fern', x, y, z, 0.8 + rand() * 0.6, pick(FERN_TINTS));
+    else {
+      const tint = pick(GRASS_TINTS).clone();
+      if (isl.kind === 'ruins') tint.lerp(new THREE.Color('#b4c470'), 0.4);
+      place('grass', x, y, z, 1.0 + rand() * 0.9, tint, 0.8 + rand() * 0.9);
+    }
+  }
+
+  // Beach: pebbles, shells, starfish and the odd log.
+  const beach = Math.floor(area * 0.04);
+  for (let t = 0; t < beach; t++) {
+    const { x, z, h, slope } = sample(1.25);
+    if (h < 0.15 || h > 1.6 || slope > 1.2) continue;
+    const roll = rand();
+    if (roll < 0.4) place('pebbles', x, h, z, 0.8 + rand() * 0.8, pick(ROCK_TINTS));
+    else if (roll < 0.75 && !rocky) place('shell', x, h, z, 0.9 + rand() * 0.5);
+    else if (roll < 0.88 && !rocky) place('starfish', x, h, z, 0.9 + rand() * 0.5);
+    else if (roll < 0.94) place('driftwood', x, h, z, 0.7 + rand() * 0.6);
+    else place('rock', x, h - 0.4, z, 0.5 + rand() * 0.4, pick(ROCK_TINTS));
+  }
 }

@@ -43,6 +43,9 @@ export class Player {
   hint = '';
   zoom = false;
   private bobT = 0;
+  /** Smoothed camera focus height, so faceted ground and waves don't jolt the view. */
+  private focusY: number | null = null;
+  private camFloor = -Infinity;
 
   constructor(look: Character['look']) {
     this.character = new Character(look);
@@ -73,6 +76,8 @@ export class Player {
     this.camYaw += h;
     this.yaw += h;
     this.ship = null;
+    this.jumpY = 0;
+    this.vy = 0;
     this.mode = mode;
   }
 
@@ -326,6 +331,10 @@ export class Player {
     const target = helm && this.ship
       ? new THREE.Vector3(this.ship.ship.state.x, this.ship.ship.y + 5.5, this.ship.ship.state.z)
       : this.world.clone().add(new THREE.Vector3(0, 1.5, 0));
+    // Ease the focus height: horizontal follow stays tight, vertical follows softly.
+    if (this.focusY === null || Math.abs(target.y - this.focusY) > 8) this.focusY = target.y;
+    this.focusY += (target.y - this.focusY) * Math.min(1, dt * 5);
+    target.y = this.focusY;
     const pitch = this.camPitch;
     const off = new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch),
@@ -335,7 +344,11 @@ export class Player {
     const pos = target.clone().add(off);
     const water = heightAt(pos.x, pos.z, time) + 0.6;
     const ground = terrainHeight(pos.x, pos.z) + 0.8;
-    pos.y = Math.max(pos.y, water, ground);
+    // Smooth the floor under the camera too; terrain facets would otherwise pop it up and down.
+    const floor = Math.max(water, ground);
+    if (!isFinite(this.camFloor) || Math.abs(floor - this.camFloor) > 10) this.camFloor = floor;
+    this.camFloor += (floor - this.camFloor) * Math.min(1, dt * (floor > this.camFloor ? 8 : 3));
+    pos.y = Math.max(pos.y, this.camFloor);
     cam.position.lerp(pos, Math.min(1, dt * 12));
     if (cam.position.distanceTo(pos) > 20) cam.position.copy(pos);
     cam.rotation.order = 'YXZ';

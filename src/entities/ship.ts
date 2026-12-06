@@ -78,9 +78,10 @@ function buildHull(style: ShipStyle): THREE.BufferGeometry {
   const center = [0, 0.6, HALF_LEN];
   for (let k = 0; k < S.length - 1; k++) faceColored(pos, col, center, S[k + 1], S[k], k < 2 || k > 5 ? hullLight : S[k][1] < -0.15 ? bottom : hull);
   faceColored(pos, col, center, S[0], S[S.length - 1], hullLight);
-  // Decks.
-  for (let s = 0; s < stations.length - 1; s++) {
-    const z0 = stations[s], z1 = stations[s + 1];
+  // Decks. Split at the quarterdeck step so its floor meets the front wall exactly.
+  const deckStations = [...stations, QUARTER_Z].sort((a, b) => a - b);
+  for (let s = 0; s < deckStations.length - 1; s++) {
+    const z0 = deckStations[s], z1 = deckStations[s + 1];
     const zm = (z0 + z1) / 2;
     const y = deckHeight(zm);
     const w0 = halfWidth(z0) * 0.97, w1 = halfWidth(z1) * 0.97;
