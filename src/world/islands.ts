@@ -117,7 +117,7 @@ function terrainColor(i: Island, h: number, slope: number, x: number, z: number)
 
 function buildTerrain(i: Island): THREE.BufferGeometry {
   const ext = i.r * 1.55;
-  const step = Math.max(3, i.r / 20);
+  const step = Math.max(2.2, i.r / 28);
   const n = Math.ceil((ext * 2) / step);
   const pos: number[] = [];
   const col: number[] = [];
@@ -541,6 +541,7 @@ function buildShoreFoam() {
     uniforms,
     transparent: true,
     depthWrite: false,
+    side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       ${WAVE_GLSL}
       varying vec2 vUv;

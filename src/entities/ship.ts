@@ -77,6 +77,7 @@ function buildHull(style: ShipStyle): THREE.BufferGeometry {
   const S = ring(HALF_LEN);
   const center = [0, 0.6, HALF_LEN];
   for (let k = 0; k < S.length - 1; k++) faceColored(pos, col, center, S[k + 1], S[k], k < 2 || k > 5 ? hullLight : S[k][1] < -0.15 ? bottom : hull);
+  faceColored(pos, col, center, S[0], S[S.length - 1], hullLight);
   // Decks.
   for (let s = 0; s < stations.length - 1; s++) {
     const z0 = stations[s], z1 = stations[s + 1];

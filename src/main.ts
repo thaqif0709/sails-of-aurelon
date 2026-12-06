@@ -548,4 +548,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y };
+(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y };
