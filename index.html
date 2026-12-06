@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Sails of Aurelon: a pixel-filtered open-sea pirate adventure in your browser." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Sails of Aurelon</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="labels"></div>
+    <div id="hud" class="hidden">
+      <div id="compass"><div id="compass-strip"></div><div id="compass-mark"></div></div>
+      <div id="top-left">
+        <div id="phase"></div>
+        <div id="wind"></div>
+      </div>
+      <div id="top-right">
+        <div id="sea"></div>
+        <div id="sailors"></div>
+      </div>
+      <div id="helm-panel" class="hidden">
+        <div class="row"><span>Sail</span><div class="bar"><div id="sail-bar"></div></div></div>
+        <div class="row"><span>Rudder</span><div class="bar rudder"><div id="rudder-mark"></div></div></div>
+        <div class="row"><span>Speed</span><b id="speed"></b></div>
+      </div>
+      <div id="hint"></div>
+      <div id="toast"></div>
+      <div id="crosshair"></div>
+      <div id="help-tip">Tab  help &amp; settings</div>
+    </div>
+
+    <div id="menu" class="hidden">
+      <div class="panel">
+        <h2>Ship's log</h2>
+        <div class="cols">
+          <div>
+            <h3>Controls</h3>
+            <table class="keys">
+              <tr><td>W A S D</td><td>Walk, swim · at the helm: sail and steer</td></tr>
+              <tr><td>Mouse</td><td>Look (click the game to capture the mouse)</td></tr>
+              <tr><td>E</td><td>Take or leave the helm, board ships</td></tr>
+              <tr><td>Space</td><td>Jump · leap overboard by the rail</td></tr>
+              <tr><td>Shift</td><td>Run, swim faster</td></tr>
+              <tr><td>F</td><td>First / third person</td></tr>
+              <tr><td>Right mouse</td><td>Spyglass</td></tr>
+              <tr><td>Wheel</td><td>Camera distance</td></tr>
+              <tr><td>T (hold)</td><td>Hurry time (preview the sky)</td></tr>
+              <tr><td>G</td><td>Wave to other sailors</td></tr>
+              <tr><td>P</td><td>Photo mode (hide the interface)</td></tr>
+              <tr><td>M</td><td>Mute</td></tr>
+            </table>
+          </div>
+          <div>
+            <h3>Settings</h3>
+            <div class="setting">
+              <span>Pixel size</span>
+              <div class="seg" id="res-seg">
+                <button data-res="270">Chunky</button><button data-res="360">Sharp</button><button data-res="540">Fine</button>
+              </div>
+            </div>
+            <div class="setting">
+              <span>Volume</span>
+              <input id="volume" type="range" min="0" max="100" value="80" />
+            </div>
+            <h3>Discovered islands</h3>
+            <ul id="discovered"></ul>
+          </div>
+        </div>
+        <button id="menu-close" class="primary">Back to the sea</button>
+      </div>
+    </div>
+
+    <div id="title">
+      <div class="title-card">
+        <div class="kicker">A voyage across the Drowned Expanse</div>
+        <h1>Sails of Aurelon</h1>
+        <div class="form">
+          <label>Your name<input id="name" maxlength="16" placeholder="Captain..." /></label>
+          <label>Sea code <small>(blank = the public sea, or share a code with friends)</small><input id="sea-code" maxlength="8" placeholder="PUBLIC" /></label>
+          <div id="custom"></div>
+          <div class="buttons">
+            <button id="randomize">Surprise me</button>
+            <button id="set-sail" class="primary">Set sail</button>
+          </div>
+          <div id="status-line"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
