@@ -4,6 +4,7 @@ import { PixelPipeline } from './render/pixel';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { floraUniforms } from './world/flora';
+import { buildTown } from './world/hub/town';
 import { buildIslands, ISLANDS, VILLAGE, HUB, nearestIsland, terrainHeight, safeAt } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
@@ -47,6 +48,8 @@ const water = new Water();
 scene.add(water.mesh);
 const islands = buildIslands();
 scene.add(islands.group);
+const town = buildTown();
+scene.add(town.group);
 
 const sunLight = new THREE.DirectionalLight(0xffffff, 2);
 sunLight.castShadow = true;
@@ -80,7 +83,7 @@ function placeShipAtStart() {
   // In Tidehaven's harbour, off the south piers, bow towards the town.
   for (let tries = 0; tries < 60; tries++) {
     const x = HUB.x + (Math.random() - 0.5) * 60;
-    const z = HUB.z + HUB.r + 22 + Math.random() * 20;
+    const z = HUB.z + HUB.r + 30 + Math.random() * 15; // beyond the pier ends
     let clear = true;
     for (let k = -12; k <= 12 && clear; k += 3) if (terrainHeight(x, z + k) > -4) clear = false;
     if (clear) {
@@ -478,6 +481,17 @@ marrow.root.rotation.y = 0.35 + Math.PI;
 scene.add(marrow.root);
 addCircle(TRADER.x, TRADER.z, 0.5, TRADER.y - 1, TRADER.y + 2);
 
+// Tidehaven's townsfolk, one at each 'npc:' spot the buildings mark.
+const townsfolk = town.spots.filter((sp) => sp.id.startsWith('npc:')).map((sp, k) => {
+  const r = (n: number, salt: number) => (k * 7 + salt * 13 + sp.id.length) % n;
+  const c = new Character({ skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(9, 4), pants: r(9, 5), sash: r(9, 6), hat: r(5, 7), hatColor: r(9, 8) });
+  c.root.position.copy(sp.pos);
+  c.root.rotation.y = sp.facing + Math.PI; // the model's front is +Z
+  scene.add(c.root);
+  addCircle(sp.pos.x, sp.pos.z, 0.45, sp.pos.y - 1, sp.pos.y + 2);
+  return { c, spot: sp };
+});
+
 const tradeEl = $('trade');
 function openTrade(open: boolean) {
   tradeEl.classList.toggle('hidden', !open);
@@ -712,6 +726,17 @@ function frame(now: number) {
     marrow.root.rotation.y += dy * Math.min(1, dt * 3);
     marrow.animate(dt, { speed: 0, wave: near && player.world.distanceTo(marrow.root.position) > 5 ? 1 : 0 });
   }
+  // Townsfolk glance at sailors who come close.
+  for (const { c, spot } of townsfolk) {
+    const d = player.world.distanceTo(spot.pos);
+    if (d > 60) continue;
+    const toYou = Math.atan2(-(player.world.x - spot.pos.x), -(player.world.z - spot.pos.z));
+    const want = (d < 6 ? toYou : spot.facing) + Math.PI;
+    let dy = want - c.root.rotation.y;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    c.root.rotation.y += dy * Math.min(1, dt * 2.5);
+    c.animate(dt, { speed: 0 });
+  }
   const inWater = playing && blackoutT <= 0 && (player.mode === 'swim' || player.mode === 'dive');
   creatures.update(dt, t, { pos: player.world, inWater }, camera.position);
   sharks.update(dt, t, { pos: player.world, inWater });
@@ -732,6 +757,7 @@ function frame(now: number) {
 
   // World look.
   islands.update(t, dt, look, sunDir);
+  town.update(dt, t, look.lanterns);
   const night = sunDir.y < -0.02;
   const lightDir = night ? moonDir : sunDir;
   const focus = playing ? player.world : myShip.group.position;

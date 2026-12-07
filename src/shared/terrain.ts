@@ -47,7 +47,7 @@ export const HUB = (() => {
  * Safe harbours: inside these circles nobody can be hurt, and sharks and monsters keep
  * out. Shared by the game and the sea server.
  */
-export const SAFE_ZONES = [{ name: 'Tidehaven', x: HUB.x, z: HUB.z, r: HUB.r * 1.35 }];
+export const SAFE_ZONES = [{ name: 'Tidehaven', x: HUB.x, z: HUB.z, r: HUB.r * 1.75 }]; // the whole harbour, spawn included
 export function safeAt(x: number, z: number): string | null {
   for (const s of SAFE_ZONES) if (Math.hypot(x - s.x, z - s.z) < s.r) return s.name;
   return null;
