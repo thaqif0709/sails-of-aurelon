@@ -193,7 +193,7 @@ export class Ship {
   grounded = 0;
 
   constructor(style: ShipStyle, withLight: boolean) {
-    this.style = style;
+    this.style = { ...style };
     this.group.add(this.hull);
     this.build();
     this.light = withLight ? new THREE.PointLight('#ffb766', 0, 26, 1.5) : null;
@@ -208,7 +208,9 @@ export class Ship {
 
   setStyle(style: ShipStyle) {
     if (style.hull === this.style.hull && style.sail === this.style.sail && style.trim === this.style.trim) return;
-    this.style = style;
+    // A copy: the customizer edits the profile's style in place, so keeping that same
+    // object would make every later change look like no change at all.
+    this.style = { ...style };
     const keep = this.light;
     this.hull.clear();
     this.build();
