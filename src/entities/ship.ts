@@ -4,6 +4,7 @@ import { surfaceMaterial } from '../render/surfaces';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt } from '../world/waves';
 import { terrainHeight } from '../world/islands';
+import { platformHit } from '../world/collide';
 import type { Look } from '../world/daycycle';
 
 export const HULL_COLORS = ['#5a3a26', '#2f3a4a', '#6a2a2a', '#2e4a38', '#3a2a44', '#d8d0c0'];
@@ -16,6 +17,8 @@ export const QUARTER_Y = 2.8;
 export const QUARTER_Z = 3.6;
 export const HELM_POS = new THREE.Vector3(0, QUARTER_Y, 5.2);
 export const HALF_LEN = 8;
+
+const HULL_SAMPLES = [-HALF_LEN - 0.3, -6.5, -5, -3.5, -1.5, 0.5, 2.5, 4.5, 6, 7.5];
 
 export function halfWidth(lz: number): number {
   if (lz < -3.5) {
@@ -408,7 +411,11 @@ export class Ship {
     if (s.sail < 0.05 && this.rowing !== 0) target = this.rowing * 2.2;
     s.speed += (target - s.speed) * Math.min(1, dt * (target > s.speed ? 0.22 : 0.4));
     const turn = s.rudder * (0.12 + Math.min(Math.abs(s.speed), 12) * 0.03);
+    const oldHeading = s.heading;
     s.heading += turn * dt * Math.sign(s.speed >= -0.1 ? 1 : -1);
+    // A pier or dock is solid: no turning into it, even at rest.
+    const wasClear = !this.hullHits(s.x, s.z, oldHeading);
+    if (wasClear && this.hullHits(s.x, s.z, s.heading)) s.heading = oldHeading;
 
     // Grounding: probe the keel ahead.
     const nx = s.x + fx * s.speed * dt;
@@ -416,7 +423,16 @@ export class Ship {
     const probeAhead = Math.sign(s.speed || 1) * (HALF_LEN + 1);
     const bowH = terrainHeight(nx + fx * probeAhead, nz + fz * probeAhead);
     const midH = terrainHeight(nx, nz);
-    if (bowH > -1.3 || midH > -1.1) {
+    const pier = wasClear && this.hullHits(nx, nz, s.heading);
+    if (pier && bowH <= -1.3 && midH <= -1.1) {
+      // Brushing a pier: slide along it, scraping off speed, rather than stopping dead.
+      if (!this.hullHits(nx, s.z, s.heading)) s.x = nx;
+      else if (!this.hullHits(s.x, nz, s.heading)) s.z = nz;
+      else s.speed *= -0.25;
+      if (this.grounded < 0.2 && Math.abs(s.speed) > 3) this.onScrape?.(Math.abs(s.speed));
+      s.speed *= 0.97;
+      this.grounded = 0.3;
+    } else if (bowH > -1.3 || midH > -1.1) {
       // A fresh knock (not one still bouncing off the same rock) scrapes the hull.
       if (this.grounded < 0.2 && Math.abs(s.speed) > 1.5) this.onScrape?.(Math.abs(s.speed));
       s.speed *= -0.25;
@@ -426,6 +442,17 @@ export class Ship {
       s.z = nz;
     }
     this.grounded = Math.max(0, this.grounded - dt * 2);
+  }
+  /** Does the hull at this pose overlap a pier or dock? Samples its outline. */
+  hullHits(x: number, z: number, heading: number): boolean {
+    const c = Math.cos(heading), sn = Math.sin(heading);
+    for (const lz of HULL_SAMPLES) {
+      const w = lz <= -HALF_LEN ? 0 : halfWidth(lz);
+      for (const lx of w > 0.1 ? [-w, 0, w] : [0]) {
+        if (platformHit(x + lx * c + lz * sn, z - lx * sn + lz * c)) return true;
+      }
+    }
+    return false;
   }
   rowing = 0;
   /** Rigging upgrades and hull damage scale the top speed. */

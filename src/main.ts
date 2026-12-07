@@ -888,7 +888,7 @@ let phaseName = '';
 // alongside its end (bow out to sea), so a first voyage starts on the pier.
 const PIER_X = HUB.x + HAVEN_PIERS.xs[1];
 const HM_POS = new THREE.Vector3(PIER_X + 1.0, HAVEN_PIERS.top, HUB.z + 96);
-const MOOR = { x: PIER_X + HAVEN_PIERS.w / 2 + 3.2, z: HUB.z + 100, heading: Math.PI };
+const MOOR = { x: PIER_X + HAVEN_PIERS.w / 2 + 4.4, z: HUB.z + 100, heading: Math.PI };
 const harbourmaster = new Character({ skin: 1, hair: 4, beard: 0, coat: 5, pants: 2, sash: 3, hat: 2, hatColor: 2, style: 2 });
 harbourmaster.root.position.copy(HM_POS);
 harbourmaster.root.rotation.y = -Math.PI / 2;
@@ -982,6 +982,33 @@ const questEl = $('quest'), compassQuest = $('compass-quest');
 const goalMark = document.createElement('div');
 goalMark.className = 'goal-mark';
 labelLayer.appendChild(goalMark);
+// Your own ship: a marker over its mast and a tick on the compass whenever you're off it.
+const shipMark = document.createElement('div');
+shipMark.className = 'ship-mark';
+labelLayer.appendChild(shipMark);
+const compassShip = $('compass-ship');
+const shipV = new THREE.Vector3();
+
+function updateShipMark() {
+  const off = playing && !photo && player.ship !== myRef;
+  if (!off) { shipMark.style.display = 'none'; compassShip.style.display = 'none'; return; }
+  const s = myShip.group.position;
+  const dist = Math.hypot(s.x - player.world.x, s.z - player.world.z);
+  camera.getWorldDirection(shipV);
+  const heading = THREE.MathUtils.radToDeg(Math.atan2(shipV.x, -shipV.z));
+  const bearing = THREE.MathUtils.radToDeg(Math.atan2(s.x - player.world.x, -(s.z - player.world.z)));
+  const o = ((bearing - heading + 540) % 360) - 180;
+  compassShip.style.display = Math.abs(o) < 80 && dist > 6 ? 'block' : 'none';
+  compassShip.style.left = `${170 + o * 2}px`;
+  shipV.set(s.x, s.y + 18, s.z).project(camera);
+  const show = dist > 5 && shipV.z < 1 && Math.abs(shipV.x) < 1.1 && Math.abs(shipV.y) < 1.1;
+  shipMark.style.display = show ? '' : 'none';
+  if (show) {
+    shipMark.style.left = `${(shipV.x * 0.5 + 0.5) * window.innerWidth}px`;
+    shipMark.style.top = `${(-shipV.y * 0.5 + 0.5) * window.innerHeight}px`;
+    shipMark.textContent = `Your ship${dist > 12 ? ` · ${dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`}` : ''}`;
+  }
+}
 
 function giveReward(r: NonNullable<Objective['reward']>) {
   if (r.gold) { save.gold += r.gold; feed(`+${r.gold} gold`, 'gold'); }
@@ -1605,6 +1632,7 @@ function updateHud(dt: number, dayT: number) {
   hud.classList.toggle('aim', player.mode !== 'helm' && !photo);
   hud.classList.toggle('loading', !harpoon.ready);
   updateQuest();
+  updateShipMark();
   if (!chartEl.classList.contains('hidden')) drawChart();
   if (player.hint !== lastHint) {
     hintEl.textContent = player.hint;

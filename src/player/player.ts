@@ -3,7 +3,7 @@ import { Character } from '../entities/character';
 import { Ship, HELM_POS, HALF_LEN, halfWidth, deckHeight, DECK_Y } from '../entities/ship';
 import { heightAt } from '../world/waves';
 import { terrainHeight, safeAt } from '../world/islands';
-import { resolve, platformAt, platformNear } from '../world/collide';
+import { resolve, platformAt, platformNear, underPlatform } from '../world/collide';
 import type { Input } from './input';
 
 export type Mode = 'deck' | 'helm' | 'swim' | 'dive' | 'land' | 'air';
@@ -373,7 +373,12 @@ export class Player {
     const nz = p.z + mv.y * spd * dt;
     const here = this.groundAt(p.x, p.z, p.y);
     const ng = this.groundAt(nx, nz, p.y);
-    if (ng - here < 1.1 * spd * dt + 0.35) { p.x = nx; p.z = nz; }
+    if (ng - here < 1.1 * spd * dt + 0.35) {
+      // A pier too high to step onto is a wall from below: slide along its side.
+      if (!underPlatform(nx, nz, p.y, 0.9)) { p.x = nx; p.z = nz; }
+      else if (!underPlatform(nx, p.z, p.y, 0.9)) p.x = nx;
+      else if (!underPlatform(p.x, nz, p.y, 0.9)) p.z = nz;
+    }
     resolve(p, p.y);
     if (mv.lengthSq() > 0.01) this.faceToward(Math.atan2(-mv.x, -mv.y), dt, 14);
     if (this.firstPerson) this.yaw = this.camYaw;

@@ -50,6 +50,33 @@ export function platformAt(x: number, z: number, y: number, step = 0.6): number 
   return best;
 }
 
+/**
+ * True if (x, z) lies under a platform too low to walk beneath and too high to step
+ * onto from height y: the side of a pier, seen from the sand below it.
+ */
+export function underPlatform(x: number, z: number, y: number, step: number, head = 2.1, r = 0.35): boolean {
+  for (const p of platforms) {
+    if (p.top <= y + step || p.top > y + head) continue;
+    const c = Math.cos(p.rot), s = Math.sin(p.rot);
+    const dx = x - p.x, dz = z - p.z;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) <= p.hw + r && Math.abs(lz) <= p.hd + r) return true;
+  }
+  return false;
+}
+
+/** True if (x, z) is over a platform standing clear of the sea (a pier, a dock) that a hull would strike. */
+export function platformHit(x: number, z: number, minTop = -0.5): boolean {
+  for (const p of platforms) {
+    if (p.top < minTop) continue;
+    const c = Math.cos(p.rot), s = Math.sin(p.rot);
+    const dx = x - p.x, dz = z - p.z;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) <= p.hw && Math.abs(lz) <= p.hd) return true;
+  }
+  return false;
+}
+
 /** The nearest platform edge within reach, for climbing out of the water. */
 export function platformNear(x: number, z: number, reach: number): Platform | null {
   for (const p of platforms) {
