@@ -132,7 +132,47 @@ html, body {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: flex-start;
   padding-left: 7vw; background: linear-gradient(90deg, rgba(11,16,38,.55), rgba(11,16,38,0) 55%);
 }
-.title-card { width: 420px; max-width: 92vw; padding: 22px 26px 18px; max-height: 92vh; overflow-y: auto; }
+.title-col { width: 420px; max-width: 88vw; max-height: 100vh; display: flex; flex-direction: column; padding-bottom: 3vh; }
+.title-card { padding: 34px 26px 18px; margin-top: -8px; min-height: 0; overflow-y: auto; }
+
+/* The ship's signboard over the title card: planks in a rope frame, hung on two ropes. */
+.title-sign { position: relative; flex: none; padding-top: 30px; margin: 0 -14px; z-index: 2; transform-origin: 50% 0; animation: sign-sway 7s ease-in-out infinite alternate; }
+.sign-rope { position: absolute; top: 0; width: 8px; height: 40px; background: repeating-linear-gradient(135deg, #d8bc80 0 4px, #8a6a3a 4px 7px); box-shadow: 2px 0 0 rgba(0,0,0,.3); }
+.sign-rope.l { left: 44px; } .sign-rope.r { right: 44px; }
+.sign-frame { position: relative; height: 190px; padding: 9px; background: repeating-linear-gradient(135deg, #e0c68c 0 5px, #b8965a 5px 8px, #8a6a3a 8px 10px); box-shadow: 0 0 0 3px #4a2c16, 8px 10px 0 3px rgba(0,0,0,.35); }
+.sign-wood { position: relative; height: 100%; overflow: hidden; box-shadow: inset 0 0 0 3px #3a2010;
+  background: repeating-linear-gradient(#7a4e2a 0 2px, #8a5a32 2px 20px, #9a6a3c 20px 40px, #84562e 40px 43px, #5a3518 43px 45px); }
+.sign-wood::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 118px, rgba(40,20,8,.45) 118px 120px); }
+.sign-wood::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 60%, rgba(30,14,6,.45), transparent 60%); }
+.sign-wheel { position: absolute; left: 50%; top: 50%; width: 190px; height: 190px; margin: -95px 0 0 -95px; opacity: .9; animation: sign-wheel 90s linear infinite; }
+.sign-nail { position: absolute; width: 5px; height: 5px; background: #2a1a10; box-shadow: 1px 1px 0 #c8a24a; z-index: 1; }
+.sign-nail.tl { left: 8px; top: 8px; } .sign-nail.tr { right: 8px; top: 8px; } .sign-nail.bl { left: 8px; bottom: 8px; } .sign-nail.br { right: 8px; bottom: 8px; }
+.sign-anchor { position: absolute; top: 24px; width: 34px; height: 42px; z-index: 1; filter: drop-shadow(2px 2px 0 #2a1408); }
+.sign-anchor.l { left: 24px; } .sign-anchor.r { right: 24px; }
+.title-sign h1 { position: absolute; inset: 0; z-index: 1; margin: 0; text-align: center; color: inherit; letter-spacing: 0; }
+.title-sign h1 small { display: block; margin-top: 26px; font-family: 'Silkscreen', monospace; font-weight: 400; font-size: 17px; letter-spacing: 9px; text-indent: 9px; text-transform: uppercase; color: #fff3d0; text-shadow: 2px 2px 0 #2a1408, -2px 0 0 #2a1408, 0 -2px 0 #2a1408, 2px 0 0 #2a1408; }
+.title-sign h1 span { display: inline-block; margin-top: 4px; font-size: 78px; font-weight: 700; line-height: 1; letter-spacing: 2px; color: transparent;
+  background: linear-gradient(105deg, transparent 46%, rgba(255,255,255,.95) 50%, transparent 54%) 150% 0 / 300% 100% no-repeat, linear-gradient(#fff6c0 0 30%, #ffd24a 30% 55%, #f09a2a 55% 78%, #c8641e 78%);
+  -webkit-background-clip: text; background-clip: text; animation: sign-glint 7s ease-in-out infinite;
+  filter: drop-shadow(3px 0 0 #2a1408) drop-shadow(-3px 0 0 #2a1408) drop-shadow(0 3px 0 #2a1408) drop-shadow(0 -3px 0 #2a1408) drop-shadow(4px 6px 0 rgba(20,8,2,.8)); }
+.sign-ribbon { position: absolute; left: 28px; right: 28px; bottom: -16px; height: 30px; z-index: 3; background: #a8322c; border: 3px solid #5a1612; box-shadow: inset 0 3px 0 #c8483c, inset 0 -3px 0 #7e2420, 3px 4px 0 rgba(0,0,0,.35);
+  font-family: 'Silkscreen', monospace; font-size: 10.5px; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; color: #fff3d0; text-align: center; line-height: 24px; text-shadow: 1px 1px 0 #5a1612; }
+.sign-tail { position: absolute; bottom: -26px; width: 36px; height: 30px; background: #7e2420; border: 3px solid #5a1612; z-index: 1; }
+.sign-tail.l { left: 2px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 38% 50%); } .sign-tail.r { right: 2px; clip-path: polygon(0 0, 100% 0, 62% 50%, 100% 100%, 0 100%); }
+@keyframes sign-sway { from { transform: rotate(-0.7deg); } to { transform: rotate(0.7deg); } }
+@keyframes sign-wheel { to { transform: rotate(360deg); } }
+@keyframes sign-glint { 0%, 55% { background-position: 150% 0, 0 0; } 85%, 100% { background-position: -50% 0, 0 0; } }
+@media (max-height: 760px), (max-width: 480px) {
+  .title-sign { padding-top: 14px; }
+  .sign-rope { height: 22px; }
+  .sign-frame { height: 132px; }
+  .sign-wheel { width: 150px; height: 150px; margin: -75px 0 0 -75px; }
+  .sign-anchor { top: 12px; width: 26px; height: 32px; }
+  .title-sign h1 small { margin-top: 12px; font-size: 13px; }
+  .title-sign h1 span { font-size: 56px; margin-top: 2px; }
+  .sign-ribbon { font-size: 9px; letter-spacing: 1px; }
+}
+@media (prefers-reduced-motion: reduce) { .title-sign, .sign-wheel, .title-sign h1 span { animation: none; } }
 .kicker { font-family: 'Silkscreen', monospace; font-size: 11px; letter-spacing: 2px; color: var(--brass-dark); }
 h1 { font-size: 42px; margin: 4px 0 14px; line-height: 1; letter-spacing: 1px; color: #3a1e10; }
 h2 { margin: 0 0 12px; font-size: 28px; }

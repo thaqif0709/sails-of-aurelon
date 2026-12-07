@@ -1592,7 +1592,7 @@ function focusOn(t: CustomTab) {
 }
 {
   let drag: { x: number; y: number; pan: boolean } | null = null;
-  const onTitle = (e: Event) => !playing && !(e.target as HTMLElement).closest('.title-card, button, input');
+  const onTitle = (e: Event) => !playing && !(e.target as HTMLElement).closest('.title-card, .title-sign, button, input');
   window.addEventListener('pointerdown', (e) => {
     if (!onTitle(e)) return;
     drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
