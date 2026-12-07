@@ -1,4 +1,4 @@
-import { SKIN, HAIR, CLOTH, HATS, DEFAULT_LOOK, randomLook, type CharacterLook } from '../entities/character';
+import { SKIN, HAIR, CLOTH, HATS, HAIR_STYLES, DEFAULT_LOOK, randomLook, type CharacterLook } from '../entities/character';
 import { HULL_COLORS, SAIL_COLORS, TRIM_COLORS, type ShipStyle } from '../entities/ship';
 
 export interface Profile {
@@ -33,6 +33,7 @@ export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: (
   const rows: Row[] = [
     { label: 'Skin', kind: 'color', colors: SKIN, get: () => L.skin, set: (v) => (L.skin = v) },
     { label: 'Hair', kind: 'color', colors: HAIR, get: () => L.hair, set: (v) => (L.hair = v) },
+    { label: 'Hair style', kind: 'list', names: HAIR_STYLES, get: () => L.style ?? 0, set: (v) => (L.style = v) },
     { label: 'Beard', kind: 'list', names: ['None', 'Beard'], get: () => L.beard, set: (v) => (L.beard = v) },
     { label: 'Hat', kind: 'list', names: HATS, get: () => L.hat, set: (v) => (L.hat = v) },
     { label: 'Hat colour', kind: 'color', colors: CLOTH, get: () => L.hatColor, set: (v) => (L.hatColor = v) },

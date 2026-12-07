@@ -31,7 +31,7 @@ export function hash(a: number, b = 0, c = 0, d = 0): number {
 
 const lookFrom = (seed: number): CharacterLook => {
   const r = (n: number, k: number) => Math.floor(hash(seed, k, 31) * n);
-  return { skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(9, 4), pants: r(9, 5), sash: r(9, 6), hat: r(5, 7), hatColor: r(9, 8) };
+  return { skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(9, 4), pants: r(9, 5), sash: r(9, 6), hat: r(5, 7), hatColor: r(9, 8), style: r(7, 9) };
 };
 
 // ───────────────────────── when and how busy ─────────────────────────

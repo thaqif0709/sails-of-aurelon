@@ -6,6 +6,7 @@ export const SKIN = ['#f3d2b4', '#e0ac84', '#c68a62', '#9a6440', '#6e4428', '#4a
 export const HAIR = ['#2a1e16', '#5a3a1e', '#a86a2a', '#d8b46a', '#b84a2a', '#d8d8d0', '#3a3a5a'];
 export const CLOTH = ['#b63a32', '#2f4f8a', '#2e6a46', '#d8a23a', '#5a3a6a', '#e8e0d0', '#2a2a30', '#c8743a', '#3a8a8a'];
 export const HATS = ['Tricorn', 'Bandana', 'Captain', 'Bare head', 'Straw hat'];
+export const HAIR_STYLES = ['Short', 'Long', 'Ponytail', 'Braids', 'Bun', 'Curls', 'Cropped'];
 
 export interface CharacterLook {
   skin: number;
@@ -16,13 +17,15 @@ export interface CharacterLook {
   sash: number;
   hat: number;
   hatColor: number;
+  /** Hair style, an index into HAIR_STYLES (older saves have none: short). */
+  style?: number;
 }
 
 export const DEFAULT_LOOK: CharacterLook = { skin: 1, hair: 0, beard: 1, coat: 0, pants: 6, sash: 3, hat: 0, hatColor: 6 };
 
 export function randomLook(): CharacterLook {
   const r = (n: number) => Math.floor(Math.random() * n);
-  return { skin: r(SKIN.length), hair: r(HAIR.length), beard: r(2), coat: r(CLOTH.length), pants: r(CLOTH.length), sash: r(CLOTH.length), hat: r(HATS.length), hatColor: r(CLOTH.length) };
+  return { skin: r(SKIN.length), hair: r(HAIR.length), beard: r(2), coat: r(CLOTH.length), pants: r(CLOTH.length), sash: r(CLOTH.length), hat: r(HATS.length), hatColor: r(CLOTH.length), style: r(HAIR_STYLES.length) };
 }
 
 const mat = (hex: string) => toonMaterial({ color: hex });
@@ -103,8 +106,7 @@ export class Character {
     add(this.head, 0.08, 0.08, 0.02, -0.1, 0.28, -0.215, '#1a1414'); // eyes
     add(this.head, 0.08, 0.08, 0.02, 0.1, 0.28, -0.215, '#1a1414');
     add(this.head, 0.08, 0.1, 0.06, 0, 0.2, -0.24, skin); // nose
-    add(this.head, 0.46, 0.12, 0.44, 0, 0.44, 0.02, hair); // hair cap
-    add(this.head, 0.46, 0.3, 0.1, 0, 0.3, 0.2, hair); // back hair
+    this.hair(add, hair, (L.style ?? 0) % HAIR_STYLES.length);
     if (L.beard) {
       add(this.head, 0.44, 0.16, 0.06, 0, 0.06, -0.21, hair);
       add(this.head, 0.26, 0.12, 0.06, 0, -0.04, -0.2, hair);
@@ -178,6 +180,51 @@ export class Character {
       if (geos.length) g.add(new THREE.Mesh(mergeGeometries(geos)!, shared));
     }
     // The head's group is empty now; keep it for nodding.
+  }
+
+  /** The hair on the head (front is -Z, the crown at y 0.46 of the head). */
+  private hair(add: (p: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, hex: string) => THREE.Mesh, hair: string, style: number) {
+    const H = this.head;
+    const tie = '#3a2a22';
+    if (style === 6) { add(H, 0.45, 0.04, 0.43, 0, 0.47, 0.01, hair); return; } // cropped close
+    if (style === 5) {
+      // Curls: a big soft mop with puffs over the ears and at the back.
+      add(H, 0.54, 0.2, 0.52, 0, 0.47, 0.02, hair);
+      for (const x of [-0.25, 0.25]) add(H, 0.12, 0.26, 0.3, x, 0.3, 0.06, hair);
+      add(H, 0.5, 0.34, 0.14, 0, 0.3, 0.22, hair);
+      add(H, 0.3, 0.1, 0.1, -0.06, 0.4, -0.24, hair); // a curl over the brow
+      return;
+    }
+    add(H, 0.46, 0.12, 0.44, 0, 0.44, 0.02, hair); // cap
+    switch (style) {
+      case 1: // long, past the shoulders
+        add(H, 0.48, 0.66, 0.1, 0, 0.13, 0.21, hair);
+        for (const x of [-0.24, 0.24]) add(H, 0.05, 0.5, 0.3, x, 0.2, 0.05, hair);
+        add(H, 0.46, 0.06, 0.06, 0, 0.38, -0.22, hair); // fringe
+        break;
+      case 2: { // ponytail
+        add(H, 0.46, 0.3, 0.1, 0, 0.3, 0.2, hair);
+        add(H, 0.12, 0.06, 0.12, 0, 0.34, 0.28, tie);
+        const tail = add(H, 0.14, 0.46, 0.12, 0, 0.12, 0.33, hair);
+        tail.rotation.x = 0.25;
+        break;
+      }
+      case 3: // two braids over the shoulders
+        add(H, 0.46, 0.3, 0.1, 0, 0.3, 0.2, hair);
+        for (const x of [-0.2, 0.2]) {
+          add(H, 0.1, 0.5, 0.1, x, -0.02, 0.1, hair);
+          add(H, 0.08, 0.05, 0.08, x, -0.29, 0.1, tie);
+          add(H, 0.07, 0.08, 0.07, x, -0.35, 0.1, hair);
+        }
+        break;
+      case 4: // bun at the back of the crown
+        add(H, 0.46, 0.3, 0.1, 0, 0.3, 0.2, hair);
+        add(H, 0.24, 0.2, 0.2, 0, 0.44, 0.27, hair);
+        add(H, 0.26, 0.04, 0.04, 0, 0.36, 0.25, tie);
+        break;
+      default: // short
+        add(H, 0.46, 0.3, 0.1, 0, 0.3, 0.2, hair);
+    }
   }
 
   /** Simple procedural animation. speed in units/s. */

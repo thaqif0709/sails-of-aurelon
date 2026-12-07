@@ -62,7 +62,7 @@ Passwords are hashed with scrypt, and only hashes of session tokens are stored. 
 
 ## Play
 
-On the title card, pick a name, tweak your captain and ship, and enter a **sea code**. Friends who type the same code share your sea, its weather and its time of day. Leave the code empty to join the public sea.
+On the title card, pick a name, tweak your captain (skin, hair colour and style: short, long, ponytail, braids, bun, curls or cropped; beard, hat and clothes) and ship, and enter a **sea code**. Friends who type the same code share your sea, its weather and its time of day. Leave the code empty to join the public sea.
 
 | Key | Action |
 | --- | --- |
