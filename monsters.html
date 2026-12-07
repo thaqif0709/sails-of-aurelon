@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Sails of Aurelon · sea monster preview</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b2a3a; color: #f2ead8; font: 14px/1.4 monospace; overflow: hidden; }
+    canvas { width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+    #ui { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+    #ui button { font: inherit; background: #e8d9b0; border: 2px solid #6a4a20; padding: 3px 8px; cursor: pointer; }
+    #ui button.on { background: #c9802a; color: #fff; }
+    #card { position: fixed; left: 10px; bottom: 10px; width: 420px; background: rgba(10, 30, 40, 0.82); border: 2px solid #c9a24a; padding: 10px 12px; }
+    #card h2 { margin: 0 0 2px; font-size: 18px; } #card small { color: #c9a24a; }
+    #card ul { margin: 6px 0 0; padding-left: 18px; }
+  </style>
+</head>
+<body>
+  <div id="ui"></div>
+  <div id="card"></div>
+  <script type="module" src="/src/preview/monsters.ts"></script>
+</body>
+</html>
