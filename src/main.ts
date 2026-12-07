@@ -33,6 +33,7 @@ import { toonMaterial } from './render/materials';
 import { lightPool } from './world/hub/glow';
 import { Account } from './net/account';
 import { SeaChart } from './ui/chart';
+import { Minimap } from './ui/minimap';
 
 // ───────────────────────── setup ─────────────────────────
 
@@ -1141,6 +1142,25 @@ function openChart(open: boolean) {
   input.enabled = !open && playing;
   if (open) { input.release(); chart.open(player.world); drawChart(); }
 }
+const minimap = new Minimap($<HTMLCanvasElement>('minimap'), terrainHeight);
+const minimapEl = $('minimap');
+function drawMinimap(dt: number) {
+  const show = playing && !photo && chartEl.classList.contains('hidden');
+  minimapEl.style.display = show ? '' : 'none';
+  if (!show) return;
+  camera.getWorldDirection(tmpT);
+  const cur = currentQuest(save.quest);
+  const goal = cur ? TARGETS[cur.obj.target]() : null;
+  minimap.draw({
+    you: { x: player.world.x, z: player.world.z, facing: player.ship ? player.ship.ship.state.heading + player.yaw : player.yaw },
+    view: Math.atan2(tmpT.x, -tmpT.z),
+    ship: player.ship === myRef ? null : { x: myShip.state.x, z: myShip.state.z, heading: myShip.state.heading },
+    goal: goal ? { x: goal.x, z: goal.z } : null,
+    mates: [...remotes.values()].filter((r) => r.hasState).map((r) => ({ x: r.character.root.position.x, z: r.character.root.position.z })),
+    atSea: !!player.ship || player.mode === 'swim' || player.mode === 'dive',
+  }, dt);
+}
+
 function drawChart() {
   const cur = currentQuest(save.quest);
   const goal = cur ? TARGETS[cur.obj.target]() : null;
@@ -1633,6 +1653,7 @@ function updateHud(dt: number, dayT: number) {
   hud.classList.toggle('loading', !harpoon.ready);
   updateQuest();
   updateShipMark();
+  drawMinimap(dt);
   if (!chartEl.classList.contains('hidden')) drawChart();
   if (player.hint !== lastHint) {
     hintEl.textContent = player.hint;

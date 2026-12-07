@@ -303,3 +303,6 @@ input[type=password] { display: block; width: 100%; padding: 7px 9px; font: inhe
 .chart-key .goal::before { background: #e8a91c; transform: rotate(45deg); }
 .chart-key .mate::before { background: #2a6fb0; border-radius: 50%; }
 .chart-key .wreck::before { content: '✕'; width: auto; height: auto; color: #6a2a1a; font-weight: 700; }
+
+#minimap { position: absolute; top: 92px; right: 18px; width: 168px; height: 168px; border-radius: 50%; filter: drop-shadow(0 3px 0 rgba(0,0,0,.35)); pointer-events: none; }
+@media (max-height: 560px) { #minimap { width: 128px; height: 128px; } }
