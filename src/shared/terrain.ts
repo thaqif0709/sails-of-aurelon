@@ -55,7 +55,23 @@ export function safeAt(x: number, z: number): string | null {
 
 const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 
+/** The shipwright's slip: a ramp cut into the east shore, then a channel to open water. */
+export const SLIP = { x: 29, z0: 52, w: 8 };
+function slipCut(dx: number, dz: number): number {
+  if (dz < SLIP.z0 - 1) return Infinity;
+  const half = SLIP.w / 2 + Math.max(0, dz - 62) * 0.25;
+  const side = Math.abs(dx - SLIP.x) - half;
+  if (side > 3) return Infinity;
+  const floor = Math.max(-6, HUB.ground - 0.5 - (dz - SLIP.z0) / 3);
+  // Steep banks either side of the cut.
+  return floor + Math.max(0, side) * 2.5;
+}
+
 function havenHeight(i: Island, d: number, dx: number, dz: number): number {
+  return Math.min(havenBase(i, d, dx, dz), slipCut(dx, dz));
+}
+
+function havenBase(i: Island, d: number, dx: number, dz: number): number {
   const dn = d / i.r;
   if (dn < 0.62) return HUB.ground;
   const ripple = (fbm(dx * 0.05, dz * 0.05, i.seed, 2) - 0.5) * 0.6;

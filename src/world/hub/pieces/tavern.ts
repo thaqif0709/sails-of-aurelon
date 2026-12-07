@@ -212,12 +212,13 @@ function buildTavern(): HubPiece {
   const up = (a: number, w = 1.8): Hole => ({ a0: a - w / 2, a1: a + w / 2, y0: 4.8, y1: 6.0 });
   const low = (a: number, w = 2.2): Hole => ({ a0: a - w / 2, a1: a + w / 2, y0: 1.3, y1: 2.9 });
 
-  const frontLow = [low(-4.5), low(4.5)], frontUp = [up(-4.5), up(0), up(4.5)];
+  const frontLow = [low(-4.5), low(4.5)], frontUp = [up(-4.5), up(4.5)], frontMid = up(0);
   const backUp = [up(5.6), up(0), up(-5.6)];
   const leftLow = [low(4.65, 1.4)], leftUp = [up(-3), up(3)];
   const rightLow = [low(-3.8, 1.6), low(3.8, 1.6)], rightUp = [up(-3.8, 1.6), up(3.8, 1.6)];
 
-  wall(FACE.front, 2 * HX, [DOOR, ...frontLow, ...frontUp]);
+  wall(FACE.front, 2 * HX, [DOOR, ...frontLow, ...frontUp, frontMid]);
+  windowAt(FACE.front, frontMid, { shutters: true });
   wall(FACE.back, 2 * HX, backUp);
   wall(FACE.left, 2 * HZ - 2 * WT, [...leftLow, ...leftUp]);
   wall(FACE.right, 2 * HZ - 2 * WT, [...rightLow, ...rightUp]);
@@ -327,8 +328,8 @@ function buildTavern(): HubPiece {
   main.bb(-PX - 0.1, PX + 0.1, 3.44, 3.68, PZ - 0.38, PZ - 0.08, C.timberDark);
   {
     // Canopy: three tile courses leaning on the wall.
-    const run = PZ + 0.3 - HZ, drop = 0.85, len = Math.hypot(run, drop), ang = Math.atan2(drop, run);
-    const cm = mat4(0, 4.5, HZ + 0.1, ang);
+    const run = PZ + 0.3 - HZ, drop = 0.7, len = Math.hypot(run, drop), ang = Math.atan2(drop, run);
+    const cm = mat4(0, 4.32, HZ + 0.1, ang);
     main.bb(-PX - 0.3, PX + 0.3, -0.12, 0, 0, len, C.timberDark, cm);
     for (let k = 0; k < 3; k++) {
       const km = new THREE.Matrix4().multiplyMatrices(cm, mat4(0, 0, (k * len) / 3, -0.1));
@@ -496,13 +497,14 @@ function buildTavern(): HubPiece {
 
   // ───────────────────────── barrels, crates, stools, tables ─────────────────────────
   const barrelProfile = [new THREE.Vector2(0.001, 0), new THREE.Vector2(0.34, 0), new THREE.Vector2(0.43, 0.35), new THREE.Vector2(0.43, 0.65), new THREE.Vector2(0.34, 1.0), new THREE.Vector2(0.001, 1.0)];
-  const cWood = new THREE.Color(C.wood), cHoop = new THREE.Color(C.iron), cTop = new THREE.Color(C.woodLight);
+  const cHoop = new THREE.Color(C.iron), cTop = new THREE.Color(C.woodLight);
+  const cPaper = new THREE.Color(C.paper), cRed = new THREE.Color(C.red);
   function barrel(x: number, y: number, z: number, s = 1, lying: THREE.Matrix4 | null = null, collide = true) {
     const g = new THREE.LatheGeometry(barrelProfile, 8);
     const tint = main.jit(C.wood, 0.08);
     const m = lying ?? mat4(x, y, z, 0, main.r(0, 1));
     const sm = new THREE.Matrix4().multiplyMatrices(m, new THREE.Matrix4().makeScale(s, s, s));
-    main.add(g, (px, py) => (Math.hypot(px, 0) < 0.2 && (py < 0.01 || py > 0.99) ? cTop : tint), sm);
+    main.add(g, (px, py, pz) => (Math.hypot(px, pz) < 0.2 && (py < 0.01 || py > 0.99) ? cTop : tint), sm);
     for (const hy of [0.2, 0.8]) {
       const h = new THREE.CylinderGeometry(0.41, 0.41, 0.07, 8, 1, true);
       h.translate(0, hy, 0);
@@ -518,7 +520,6 @@ function buildTavern(): HubPiece {
     }
     if (collide) circles.push({ x, z, r: s * 0.6, y0: y, y1: y + s });
   }
-  void cWood;
 
   let seatN = 0;
   function stool(x: number, y: number, z: number, tx: number, tz: number, seat = true) {
@@ -621,9 +622,6 @@ function buildTavern(): HubPiece {
     spots.push({ id: 'npc:bard', x: 6.0, y: top, z: -4.1, facing: look(6.0, -4.1, 0.5, 1) });
     wallLantern(FACE.back, -6.0, 3.9, true);
   }
-  // (colours used by the drum's painter)
-  // eslint-disable-next-line prefer-const
-  var cPaper = new THREE.Color(C.paper), cRed = new THREE.Color(C.red);
 
   // ───────────────────────── notice board (back wall, between stair and stage) ─────────────────────────
   {
@@ -702,7 +700,7 @@ function buildTavern(): HubPiece {
   }
   const SIGN_X = 3.05, SIGN_Y = 4.52, SIGN_Z = HZ + 1.3;
   main.bb(SIGN_X - 0.07, SIGN_X + 0.07, SIGN_Y, SIGN_Y + 0.14, HZ, HZ + 2.2, C.timberDark);
-  main.box(1.5, 0.1, 0.1, SIGN_X, SIGN_Y + 0.6, HZ + 0.62, C.iron, -0.8, 0, 0, mat4(0, 0, 0, 0, 0, 0).multiply(mat4(0, 0, 0, 0, Math.PI / 2)).premultiply(mat4(SIGN_X, 0, HZ + 0.62).multiply(mat4(-SIGN_X, 0, -(HZ + 0.62)))));
+  main.box(0.08, 0.08, 1.4, SIGN_X, SIGN_Y + 0.6, HZ + 0.52, C.iron, 0.72);
   const signBin = new Bin(53);
   {
     signBin.bb(-0.05, 0.05, -1.28, -0.2, -0.8, 0.8, C.tealDark);
