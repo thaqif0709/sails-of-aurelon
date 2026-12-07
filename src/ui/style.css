@@ -159,6 +159,18 @@ html, body {
   font-family: 'Silkscreen', monospace; font-size: 10.5px; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; color: #fff3d0; text-align: center; line-height: 24px; text-shadow: 1px 1px 0 #5a1612; }
 .sign-tail { position: absolute; bottom: -26px; width: 36px; height: 30px; background: #7e2420; border: 3px solid #5a1612; z-index: 1; }
 .sign-tail.l { left: 2px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 38% 50%); } .sign-tail.r { right: 2px; clip-path: polygon(0 0, 100% 0, 62% 50%, 100% 100%, 0 100%); }
+/* Step one, the home page: the signboard alone in the middle, over a log-in card. */
+.home-card { display: none; }
+#title.home { justify-content: center; padding-left: 0; background: radial-gradient(ellipse at 50% 45%, rgba(11,16,38,.15), rgba(11,16,38,.6)); }
+#title.home .title-col { width: 620px; max-width: 86vw; align-items: center; justify-content: center; height: 100vh; padding-bottom: 6vh; }
+#title.home .title-sign { align-self: stretch; margin: 0; zoom: 1.45; }
+#title.home .title-card { display: none; }
+#title.home .home-card { display: block; width: 400px; max-width: 100%; margin-top: 56px; padding: 14px 16px; }
+#title.home #account { border: 0; padding: 0; margin: 0; }
+#home-play { width: 100%; margin-top: 10px; padding: 10px; font-size: 20px; letter-spacing: 1px; }
+#title:not(.home) .title-card { animation: card-in .35s ease-out; }
+@keyframes card-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@media (max-width: 720px) { #title.home .title-sign { zoom: 1; } #title.home .home-card { margin-top: 40px; } }
 @keyframes sign-sway { from { transform: rotate(-0.7deg); } to { transform: rotate(0.7deg); } }
 @keyframes sign-wheel { to { transform: rotate(360deg); } }
 @keyframes sign-glint { 0%, 55% { background-position: 150% 0, 0 0; } 85%, 100% { background-position: -50% 0, 0 0; } }
@@ -172,7 +184,7 @@ html, body {
   .title-sign h1 span { font-size: 56px; margin-top: 2px; }
   .sign-ribbon { font-size: 9px; letter-spacing: 1px; }
 }
-@media (prefers-reduced-motion: reduce) { .title-sign, .sign-wheel, .title-sign h1 span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .title-sign, .sign-wheel, .title-sign h1 span, .title-card { animation: none !important; } }
 .kicker { font-family: 'Silkscreen', monospace; font-size: 11px; letter-spacing: 2px; color: var(--brass-dark); }
 h1 { font-size: 42px; margin: 4px 0 14px; line-height: 1; letter-spacing: 1px; color: #3a1e10; }
 h2 { margin: 0 0 12px; font-size: 28px; }

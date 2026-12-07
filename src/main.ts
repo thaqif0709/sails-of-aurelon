@@ -1804,8 +1804,32 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
   const OWNER = 'soa.owner';
   const freshProgress = () => adoptSave({ ...save, gold: 0, items: {}, upgrades: {}, discovered: [], bestiary: {}, looted: {}, buffs: {}, hullDamage: 0, quest: { step: 0, n: 0 }, updated: 0 });
   let friendsFor: string | null | undefined;
+  // The title has two steps: a home page with the signboard and the log-in, then the
+  // side card for your name, sea and looks. The account box moves between the two.
+  const acctBox = $('account'), acctSpot = document.createComment('account'), homePlay = $('home-play');
+  acctBox.before(acctSpot);
+  let wasIn: boolean | null = null;
+  // Only a log-in you just made carries on by itself; a remembered one waits for Continue.
+  let asked = false;
+  for (const id of ['acct-login', 'acct-register']) $(id).addEventListener('click', () => { asked = true; }, true);
+  for (const id of ['acct-user', 'acct-pass']) $(id).addEventListener('keydown', (e) => { if ((e as KeyboardEvent).code === 'Enter') asked = true; }, true);
+  const setHome = (on: boolean) => {
+    titleEl.classList.toggle('home', on);
+    if (on) $('home-acct').append(acctBox); else acctSpot.after(acctBox);
+  };
+  setHome(true);
+  homePlay.addEventListener('click', () => setHome(false));
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Enter' && !playing && titleEl.classList.contains('home') && !homePlay.classList.contains('hidden') && !(e.target as HTMLElement).closest('input, button')) setHome(false);
+  });
   account.onChange = () => {
     if (account.signedIn) localStorage.setItem(OWNER, account.username!.toLowerCase());
+    // Logging in from the home page carries straight on; logging out comes back to it.
+    homePlay.classList.toggle('hidden', needAccount && !account.signedIn);
+    homePlay.textContent = account.signedIn ? `Continue as ${account.username}` : 'Play';
+    if (!playing && wasIn !== null && wasIn !== account.signedIn && (asked || !account.signedIn)) setHome(!account.signedIn);
+    if (account.signedIn) asked = false;
+    wasIn = account.signedIn;
     $('set-sail').classList.toggle('locked', needAccount && !account.signedIn);
     out.classList.toggle('hidden', account.signedIn);
     inn.classList.toggle('hidden', !account.signedIn);
