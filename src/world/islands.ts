@@ -36,7 +36,7 @@ const PAL = {
 function havenColor(i: Island, h: number, slope: number, x: number, z: number): THREE.Color {
   const n = fbm(x * 0.08, z * 0.08, i.seed + 9, 2);
   const s = havenSurface(x, z);
-  if (slope > 0.36 || (s.rock > 0.55 && slope > 0.1) || (s.rock > 0.85 && h > 4.2 && n > 0.4)) return (n > 0.5 ? PAL.rock2 : PAL.rock).clone().lerp(PAL.cliff, slope > 0.5 ? 0.5 : 0);
+  if (slope > 0.36 || (s.rock > 0.7 && slope > 0.15) || (s.rock > 0.9 && h > 4.2 && n > 0.45)) return (n > 0.5 ? PAL.rock2 : PAL.rock).clone().lerp(PAL.cliff, slope > 0.5 ? 0.5 : 0);
   if (h < 1.45) return s.rock > 0.6 ? PAL.shingle.clone().lerp(PAL.sand, n) : PAL.sand.clone();
   // Under the paving: packed earth in the joints, going green toward the edges.
   if (s.paved > 0.6) return PAL.mortar.clone().lerp(PAL.mossy, Math.max(0, Math.min(1, 1.15 - s.paved / 3.2 + (n - 0.5) * 0.6)) * 0.8);
