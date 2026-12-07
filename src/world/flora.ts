@@ -288,7 +288,15 @@ export function rockGeometry(seed: number, moss: boolean): THREE.BufferGeometry 
   const r = rng(seed);
   const g = new THREE.DodecahedronGeometry(1.4, 0);
   const pos = g.getAttribute('position');
-  for (let k = 0; k < pos.count; k++) pos.setXYZ(k, pos.getX(k) * (0.85 + r() * 0.3), pos.getY(k) * (0.85 + r() * 0.3), pos.getZ(k) * (0.85 + r() * 0.3));
+  // Each face keeps its own copy of a corner, so jitter by corner (its position), not by
+  // vertex: every copy moves together and the faces stay joined.
+  const corners = new Map<string, number[]>();
+  for (let k = 0; k < pos.count; k++) {
+    const key = `${pos.getX(k).toFixed(3)},${pos.getY(k).toFixed(3)},${pos.getZ(k).toFixed(3)}`;
+    let j = corners.get(key);
+    if (!j) corners.set(key, (j = [0.85 + r() * 0.3, 0.85 + r() * 0.3, 0.85 + r() * 0.3]));
+    pos.setXYZ(k, pos.getX(k) * j[0], pos.getY(k) * j[1], pos.getZ(k) * j[2]);
+  }
   g.scale(1.3, 0.8, 1);
   g.translate(0, 0.3, 0);
   const mossC = new THREE.Color('#6b9a48');

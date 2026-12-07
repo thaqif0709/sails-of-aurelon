@@ -322,10 +322,9 @@ export class Player {
 
     if (this.mode === 'dive') {
       const spd = (sprint ? 5.2 : 3.4) * this.swimBoost;
-      // Swim where you look: W follows the camera's pitch as well as its heading.
-      const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
+      // W/S/A/D swim level, at the depth you're at; Space rises, C / Ctrl sinks.
       const yaw = this.camYaw;
-      const f = new THREE.Vector3(-Math.sin(yaw) * cp, sp, -Math.cos(yaw) * cp);
+      const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const r = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
       const v = f.multiplyScalar(fwd).add(r.multiplyScalar(strafe));
       const rise = (input.held('Space') ? 1 : 0) - (down ? 1 : 0);
@@ -348,7 +347,7 @@ export class Player {
       this.depth = Math.max(0, water - p.y);
       this.hint = this.depth > this.maxDepth
         ? 'Too deep! The pressure is crushing you. Swim up.'
-        : this.oxygen < 6 ? 'Out of breath! Swim up (Space).' : '';
+        : this.oxygen < 6 ? 'Out of breath! Swim up (Space).' : 'Space  swim up · C / Ctrl  swim down';
       return;
     }
 

@@ -101,7 +101,7 @@ Every voyage starts in Tidehaven's harbour, west of Dawnwatch. It is the meeting
 
 ### Diving, hunting and trading
 
-- **Diving:** press C in the water to dive. Underwater, W swims where you look and Space rises. Watch the air bar, and the depth gauge: below your suit's safe depth the pressure hurts. If you black out, you wake on your ship having dropped part of your satchel.
+- **Diving:** press C in the water to dive. Underwater, W A S D swim level at your depth, Space rises and C or Ctrl sinks. Watch the air bar, and the depth gauge: below your suit's safe depth the pressure hurts. If you black out, you wake on your ship having dropped part of your satchel.
 - **Where to dive:** reefs ring the islands. Six wrecks lie on the seabed, from shallow ones near Dawnwatch to two galleons at the bottom of the Saltglass Deep and the Spire Deep. Their chests hold gold, trinkets and sky-glass, and refill after a while. Clams give pearls.
 - **Hunting:** fish school around the reefs, Shellback crabs scuttle on beaches, and Fangfin sharks patrol deeper water. A Fangfin shudders and its eyes glow red just before it lunges, so that is your moment to get clear or strike. It takes several hits, and it fights harder when wounded.
 - **Marrow's stall** stands in Dawnwatch village, by the dock. He buys anything (for less than Tidehaven's specialists) and sells the same gear as the outfitter.
