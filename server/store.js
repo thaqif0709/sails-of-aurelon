@@ -72,8 +72,17 @@ class PgStore {
   async init() {
     const { default: pg } = await import('pg');
     const local = /localhost|127\.0\.0\.1/.test(this.url);
-    this.pool = new pg.Pool({ connectionString: this.url, ssl: local ? false : { rejectUnauthorized: false }, max: 5 });
-    await this.pool.query(`
+    const ssl = local ? false : { rejectUnauthorized: false };
+    this.pool = new pg.Pool({ connectionString: this.url, ssl, max: 5 });
+    // Create the tables over a direct connection when one is given (Neon's
+    // DATABASE_URL_UNPOOLED): schema changes don't belong on a pooled connection.
+    const direct = process.env.DATABASE_URL_UNPOOLED;
+    const admin = direct ? new pg.Client({ connectionString: direct, ssl }) : null;
+    if (admin) admin.on('error', () => {});
+    this.pool.on('error', (e) => console.error('postgres pool error', e.message));
+    try {
+      if (admin) await admin.connect();
+      await (admin ?? this.pool).query(`
       create table if not exists soa_users (
         key text primary key,
         username text not null,
@@ -87,6 +96,12 @@ class PgStore {
         user_key text not null references soa_users(key) on delete cascade,
         expires bigint not null
       );`);
+    } catch (e) {
+      await this.pool.end().catch(() => {});
+      throw e;
+    } finally {
+      if (admin) await admin.end().catch(() => {});
+    }
   }
 
   async getUser(key) {

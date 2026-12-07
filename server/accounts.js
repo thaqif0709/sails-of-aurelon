@@ -20,7 +20,17 @@ const MAX_SAVE = 48 * 1024;
 const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
 
 const store = makeStore();
-export const ready = store.init().then(() => console.log(`Accounts stored in ${store.kind}`));
+// Connect to the store, retrying on the next request if it fails: a database that is
+// down or asleep must never take the sea server down with it.
+let starting = null;
+function ready() {
+  starting ??= store.init().then(
+    () => console.log(`Accounts stored in ${store.kind}`),
+    (e) => { starting = null; console.error(`Account store unavailable (${store.kind}):`, e.message || e.code || e); throw new Error('store down'); },
+  );
+  return starting;
+}
+ready().catch(() => {});
 setInterval(() => store.sweep(Date.now()).catch(() => {}), 60 * 60 * 1000).unref();
 
 async function hashPassword(password) {
@@ -102,7 +112,7 @@ function readJson(req) {
 export async function handleApi(req, res, url) {
   if (!url.pathname.startsWith('/api/')) return false;
   try {
-    await ready;
+    await ready();
     const route = `${req.method} ${url.pathname}`;
     if (route === 'POST /api/register' || route === 'POST /api/login') {
       if (limited(clientIp(req))) return send(res, 429, { error: 'Too many tries. Rest a few minutes, then try again.' }), true;
@@ -146,6 +156,7 @@ export async function handleApi(req, res, url) {
     const msg = e instanceof Error ? e.message : String(e);
     if (msg === 'too large') send(res, 413, { error: 'Too large.' });
     else if (msg === 'bad json') send(res, 400, { error: 'Bad request.' });
+    else if (msg === 'store down') send(res, 503, { error: 'The harbour master is away. Your progress is kept in this browser for now.' });
     else { console.error('api error', e); send(res, 500, { error: 'The harbour master dropped the ledger. Try again.' }); }
     return true;
   }

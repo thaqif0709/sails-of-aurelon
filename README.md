@@ -47,9 +47,14 @@ Accounts and saves are kept in one of two places:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DATABASE_URL` | unset | Postgres connection string. When set, it is used instead of the file. |
+| `DATABASE_URL` | unset | Postgres connection string. When set, it is used instead of the file. With Neon, use the pooled one. |
+| `DATABASE_URL_UNPOOLED` | unset | Optional direct (non-pooled) connection, used only to create the tables at start-up. |
 | `DATA_DIR` | `./data` | Folder for the file store. |
 | `TRUST_PROXY` | `1` | How many proxies sit in front of the server, used to find the real client address for the login rate limit. Use `0` if the server faces the internet directly. |
+
+**Neon:** this repo is linked to a Neon project (`neon.ts`). With the Neon CLI, `neon env pull` writes both connection strings to `.env.local`, which `npm start` and `npm run dev` load automatically. `.env.local` is git-ignored, so never commit it. On Render, set the same `DATABASE_URL` in the service's Environment settings.
+
+If the database can't be reached, the game keeps running, account requests answer 503, and players' progress stays in their browser until it's back.
 
 Passwords are hashed with scrypt, and only hashes of session tokens are stored. Logins are limited to 20 tries per 10 minutes per address. Without an account, progress is still kept in the browser.
 
