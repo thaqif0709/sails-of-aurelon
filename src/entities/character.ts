@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export const SKIN = ['#f3d2b4', '#e0ac84', '#c68a62', '#9a6440', '#6e4428', '#4a2e1c'];
 export const HAIR = ['#2a1e16', '#5a3a1e', '#a86a2a', '#d8b46a', '#b84a2a', '#d8d8d0', '#3a3a5a'];
 export const CLOTH = ['#b63a32', '#2f4f8a', '#2e6a46', '#d8a23a', '#5a3a6a', '#e8e0d0', '#2a2a30', '#c8743a', '#3a8a8a'];
-export const HATS = ['Tricorn', 'Bandana', 'Captain', 'Bare head', 'Straw hat'];
+export const HATS = ['Tricorn', 'Bandana', 'Captain', 'Bare head', 'Straw hat', 'Knit cap'];
 export const HAIR_STYLES = ['Short', 'Long', 'Ponytail', 'Braids', 'Bun', 'Curls', 'Cropped'];
 
 export interface CharacterLook {
@@ -29,6 +29,7 @@ export function randomLook(): CharacterLook {
 }
 
 const mat = (hex: string) => toonMaterial({ color: hex });
+type Adder = (p: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, hex: string) => THREE.Mesh;
 let bakedMat: THREE.MeshToonMaterial | null = null;
 const baked = () => (bakedMat ??= toonMaterial({ vertexColors: true }));
 
@@ -106,7 +107,8 @@ export class Character {
     add(this.head, 0.08, 0.08, 0.02, -0.1, 0.28, -0.215, '#1a1414'); // eyes
     add(this.head, 0.08, 0.08, 0.02, 0.1, 0.28, -0.215, '#1a1414');
     add(this.head, 0.08, 0.1, 0.06, 0, 0.2, -0.24, skin); // nose
-    this.hair(add, hair, (L.style ?? 0) % HAIR_STYLES.length);
+    const style = (L.style ?? 0) % HAIR_STYLES.length;
+    this.hair(add, hair, style, L.hat % HATS.length !== 3);
     if (L.beard) {
       add(this.head, 0.44, 0.16, 0.06, 0, 0.06, -0.21, hair);
       add(this.head, 0.26, 0.12, 0.06, 0, -0.04, -0.2, hair);
@@ -115,34 +117,91 @@ export class Character {
     this.head.add(this.hatGroup);
     this.hatGroup.position.y = 0.48;
 
-    switch (L.hat % HATS.length) {
-      case 0: { // tricorn
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 3), mat(hatC));
+    this.hat(add, hatC, L.hat % HATS.length, style);
+  }
+
+  /**
+   * The hat. It sits on the hair, not through it: over curls it goes up a size, and the
+   * hair under it is trimmed to fit (see hair()).
+   */
+  private hat(add: Adder, hatC: string, kind: number, style: number) {
+    const g = this.hatGroup;
+    const dark = '#' + new THREE.Color(hatC).multiplyScalar(0.7).getHexString();
+    const gold = '#d8b46a', straw = '#e0c070', strawD = '#c4a456';
+    const big = style === 5; // curls under it
+    g.scale.setScalar(big ? 1.12 : 1);
+    g.position.y = 0.48 + (big ? 0.03 : 0);
+    switch (kind) {
+      case 0: { // tricorn: a round crown, the brim cocked up on three sides, gold-edged
+        add(g, 0.48, 0.18, 0.46, 0, 0.07, 0.02, hatC);
+        add(g, 0.4, 0.06, 0.38, 0, 0.18, 0.02, hatC);
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.04, 3), mat(hatC));
         brim.rotation.y = Math.PI;
-        this.hatGroup.add(brim);
-        add(this.hatGroup, 0.36, 0.22, 0.34, 0, 0.12, 0.02, hatC);
-        add(this.hatGroup, 0.38, 0.04, 0.36, 0, 0.04, 0.02, '#d8b46a');
+        brim.position.y = -0.02;
+        g.add(brim);
+        // The three edges of the triangle (point to the front), each turned up.
+        for (const [mx, mz] of [[-0.433, -0.25], [0.433, -0.25], [0, 0.5]]) {
+          const side = new THREE.Group();
+          side.position.set(mx * 0.46, 0.06, mz * 0.46);
+          side.rotation.order = 'YXZ';
+          side.rotation.y = Math.atan2(mx, mz);
+          side.rotation.x = 0.32;
+          add(side, 0.74, 0.17, 0.04, 0, 0, 0, hatC);
+          add(side, 0.76, 0.035, 0.06, 0, 0.09, 0, gold);
+          g.add(side);
+        }
         break;
       }
-      case 1: // bandana
-        add(this.hatGroup, 0.48, 0.14, 0.46, 0, -0.02, 0, hatC);
-        add(this.hatGroup, 0.12, 0.2, 0.08, 0.1, -0.14, 0.26, hatC);
+      case 1: // bandana: wrapped round, knotted at the back, two tails, a few spots
+        add(g, 0.5, 0.15, 0.48, 0, -0.03, 0, hatC);
+        add(g, 0.44, 0.06, 0.42, 0, 0.07, 0.01, hatC);
+        add(g, 0.13, 0.11, 0.08, 0.12, -0.05, 0.26, dark);
+        for (const [x, rz] of [[0.08, 0.25], [0.17, -0.2]]) { const t = add(g, 0.08, 0.24, 0.03, x, -0.19, 0.27, hatC); t.rotation.z = rz; }
+        for (const [x, y] of [[-0.16, -0.01], [0, -0.05], [0.15, 0.0]]) add(g, 0.05, 0.05, 0.01, x, y, -0.245, '#f2ece0');
         break;
-      case 2: { // captain's hat with a plume
-        add(this.hatGroup, 0.7, 0.06, 0.5, 0, 0.02, 0, hatC);
-        add(this.hatGroup, 0.44, 0.26, 0.4, 0, 0.16, 0, hatC);
-        const plume = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.6, 4), mat('#f2ece0'));
-        plume.rotation.z = -1.1;
-        plume.position.set(0.26, 0.3, 0.05);
-        this.hatGroup.add(plume);
+      case 2: { // captain's bicorne, worn side to side, gold-edged, cockade and plume
+        add(g, 0.48, 0.1, 0.46, 0, 0.02, 0, hatC);
+        const half = (r: number, t: number, hex: string, z: number) => {
+          const geo = new THREE.CylinderGeometry(r, r, t, 12, 1, false, -Math.PI / 2, Math.PI);
+          geo.rotateX(-Math.PI / 2);
+          const m = new THREE.Mesh(geo, mat(hex));
+          m.position.set(0, 0.04, z);
+          g.add(m);
+        };
+        half(0.46, 0.1, gold, 0.01);
+        half(0.44, 0.18, hatC, 0.01);
+        const cockade = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 8), mat('#f2ece0'));
+        cockade.rotation.x = Math.PI / 2;
+        cockade.position.set(0.2, 0.2, -0.1);
+        g.add(cockade);
+        add(g, 0.06, 0.06, 0.02, 0.2, 0.2, -0.12, '#b63a32');
+        const plume = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.55, 4), mat('#f2ece0'));
+        plume.rotation.z = -1.25;
+        plume.position.set(0.22, 0.42, 0.02);
+        g.add(plume);
         break;
       }
-      case 3: break;
-      case 4: { // straw hat
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.05, 8), mat('#e0c070'));
-        this.hatGroup.add(brim);
-        add(this.hatGroup, 0.36, 0.16, 0.36, 0, 0.1, 0, '#e0c070');
-        add(this.hatGroup, 0.37, 0.05, 0.37, 0, 0.06, 0, hatC);
+      case 3: break; // bare head
+      case 4: { // straw hat: a drooping woven brim, a crown with a band
+        const cyl = (rt: number, rb: number, h: number, seg: number, y: number, hex: string) => {
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat(hex));
+          m.position.y = y;
+          g.add(m);
+        };
+        cyl(0.5, 0.58, 0.05, 10, -0.01, straw);
+        cyl(0.42, 0.42, 0.056, 10, -0.01, strawD);
+        cyl(0.36, 0.36, 0.058, 10, -0.01, straw);
+        cyl(0.25, 0.27, 0.2, 8, 0.1, straw);
+        cyl(0.18, 0.18, 0.02, 8, 0.205, strawD);
+        cyl(0.275, 0.28, 0.06, 8, 0.04, hatC);
+        break;
+      }
+      case 5: { // knit watch cap: rolled cuff, ribbed, snug
+        g.position.y -= 0.04;
+        add(g, 0.48, 0.24, 0.46, 0, 0.06, 0.01, hatC);
+        add(g, 0.38, 0.06, 0.36, 0, 0.2, 0.01, hatC);
+        add(g, 0.5, 0.1, 0.48, 0, -0.02, 0.01, dark);
+        for (let k = -2; k <= 2; k++) add(g, 0.03, 0.1, 0.01, k * 0.09, -0.02, -0.235, hatC);
         break;
       }
     }
@@ -183,13 +242,15 @@ export class Character {
   }
 
   /** The hair on the head (front is -Z, the crown at y 0.46 of the head). */
-  private hair(add: (p: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, hex: string) => THREE.Mesh, hair: string, style: number) {
+  private hair(add: Adder, hair: string, style: number, hatted: boolean) {
     const H = this.head;
     const tie = '#3a2a22';
     if (style === 6) { add(H, 0.45, 0.04, 0.43, 0, 0.47, 0.01, hair); return; } // cropped close
     if (style === 5) {
-      // Curls: a big soft mop with puffs over the ears and at the back.
-      add(H, 0.54, 0.2, 0.52, 0, 0.47, 0.02, hair);
+      // Curls: a big soft mop with puffs over the ears and at the back (pressed flatter
+      // under a hat, which goes up a size to sit on them).
+      if (hatted) add(H, 0.52, 0.1, 0.5, 0, 0.45, 0.02, hair);
+      else add(H, 0.54, 0.2, 0.52, 0, 0.47, 0.02, hair);
       for (const x of [-0.25, 0.25]) add(H, 0.12, 0.26, 0.3, x, 0.3, 0.06, hair);
       add(H, 0.5, 0.34, 0.14, 0, 0.3, 0.22, hair);
       add(H, 0.3, 0.1, 0.1, -0.06, 0.4, -0.24, hair); // a curl over the brow
@@ -217,10 +278,10 @@ export class Character {
           add(H, 0.07, 0.08, 0.07, x, -0.35, 0.1, hair);
         }
         break;
-      case 4: // bun at the back of the crown
+      case 4: // bun at the back of the crown; low at the nape under a hat
         add(H, 0.46, 0.3, 0.1, 0, 0.3, 0.2, hair);
-        add(H, 0.24, 0.2, 0.2, 0, 0.44, 0.27, hair);
-        add(H, 0.26, 0.04, 0.04, 0, 0.36, 0.25, tie);
+        if (hatted) { add(H, 0.24, 0.18, 0.18, 0, 0.17, 0.28, hair); add(H, 0.26, 0.04, 0.04, 0, 0.25, 0.26, tie); }
+        else { add(H, 0.24, 0.2, 0.2, 0, 0.44, 0.27, hair); add(H, 0.26, 0.04, 0.04, 0, 0.36, 0.25, tie); }
         break;
       default: // short
         add(H, 0.46, 0.3, 0.1, 0, 0.3, 0.2, hair);
