@@ -28,6 +28,7 @@ import { SHOPS, FOODS, BUFFS, REPAIR_PER_POINT, type ShopDef, type BuffId } from
 import { ITEMS, UPGRADES, loadLocal, saveLocal, normalize, upgradeValue, itemCount, satchelValue, type SaveData } from './game/save';
 import { addBoxSolid, addCircle } from './world/collide';
 import { toonMaterial } from './render/materials';
+import { lightPool } from './world/hub/glow';
 import { Account } from './net/account';
 
 // ───────────────────────── setup ─────────────────────────
@@ -69,6 +70,33 @@ sunLight.shadow.bias = -0.0015;
 scene.add(sunLight, sunLight.target);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x333333, 1);
 scene.add(hemi);
+
+// Studio lights for dressing your captain on the title screen: a warm key from the front,
+// a cool rim from behind, and a pool of light on the deck, strongest after dark so the
+// colours you pick can be seen. They stay in the scene (at 0 in play) so shaders don't rebuild.
+const studioKey = new THREE.SpotLight('#fff0d8', 0, 9, 0.3, 0.7, 1.4);
+const studioRim = new THREE.PointLight('#a8c4ff', 0, 8, 1.6);
+const studioPool = lightPool('#fff2d6', 3.2);
+studioPool.mesh.visible = false;
+scene.add(studioKey, studioKey.target, studioRim, studioPool.mesh);
+let studioLevel = 0;
+/** at: the captain's feet; facing: the way they face; want: 0 in play, 1 close-up, less when wide. */
+function updateStudio(dt: number, at: THREE.Vector3, facing: THREE.Vector3, want: number) {
+  // Dark makes it matter: a touch by day, full at night.
+  const target = want * (0.3 + 0.7 * look.lanterns);
+  studioLevel += (target - studioLevel) * Math.min(1, dt * 3);
+  const on = studioLevel > 0.01;
+  studioPool.mesh.visible = on;
+  if (!on) { studioKey.intensity = studioRim.intensity = 0; return; }
+  const side = new THREE.Vector3(-facing.z, 0, facing.x);
+  studioKey.position.copy(at).addScaledVector(facing, 3.2).addScaledVector(side, -1.2).setY(at.y + 4.2);
+  studioKey.target.position.copy(at).setY(at.y + 1.0);
+  studioKey.intensity = 12 * studioLevel;
+  studioRim.position.copy(at).addScaledVector(facing, -1.4).addScaledVector(side, 0.8).setY(at.y + 2.2);
+  studioRim.intensity = 2.5 * studioLevel;
+  studioPool.mesh.position.copy(at).setY(at.y + 0.04);
+  studioPool.mat.opacity = 0.22 * studioLevel;
+}
 
 // ───────────────────────── profile & local sailor ─────────────────────────
 
@@ -955,6 +983,7 @@ function frame(now: number) {
   } else {
     titleCamera(dt);
   }
+  if (playing && studioLevel > 0) updateStudio(dt, player.world, tmp.set(0, 0, -1), 0);
   // Marrow watches the dock and looks up when you come near.
   {
     const toYou = Math.atan2(-(player.world.x - marrow.root.position.x), -(player.world.z - marrow.root.position.z));
@@ -1153,6 +1182,7 @@ function titleCamera(dt: number) {
     : new THREE.Vector3(ship.x, myShip.y + 6, ship.z).addScaledVector(new THREE.Vector3(fx, 0, fz), -1.5);
   const dist = 27 + sway * 2;
   const facing = new THREE.Vector3(-Math.sin(faceYaw), 0, -Math.cos(faceYaw));
+  updateStudio(dt, player.world, facing, close ? 1 : 0.5);
   const camPos = close
     ? center.clone().addScaledVector(facing, 3.6).add(new THREE.Vector3(0, 0.25, 0))
     : center.clone()

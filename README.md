@@ -79,10 +79,14 @@ On the title card, pick a name, tweak your captain and ship, and enter a **sea c
 | G | Wave |
 | P | Photo mode (hides the HUD) |
 | M | Mute |
-| Esc or Tab | Controls, settings (pixel size, volume), discovered islands, bestiary, satchel |
+| Esc or Tab | Controls, settings (pixel size, graphics, volume), discovered islands, bestiary, satchel |
 | Hold T | Fast-forward time (for watching sunsets) |
 
 With the sail furled, the ship rows slowly, which helps get off a beach.
+
+On foot the camera looks over your right shoulder, so the crosshair sits beside your sailor rather than on them. On the title card, your captain stands under a soft spotlight while you dress them, so colours read true even at night.
+
+**Graphics:** *Pretty* draws sun shadows; *Fast* turns them off for slower laptops; *Auto* (the default) starts pretty and switches to fast if the game stays under 40 fps for five seconds. Parts of the world you can't see are skipped: the reefs and fish under the opaque sea while you're above it, and island grass, flowers and pebbles past the distance where they fade out.
 
 ### Tidehaven, the hub town
 
