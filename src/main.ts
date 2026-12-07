@@ -1752,6 +1752,8 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
     inn.classList.toggle('hidden', !account.signedIn);
     $('acct-name').textContent = account.username ?? '';
     $('acct-sync').textContent = syncText[account.status];
+    $('menu-acct').classList.toggle('hidden', !account.signedIn);
+    $('menu-acct-name').textContent = account.username ?? '';
     if (account.username !== friendsFor) { friendsFor = account.username; void social.refresh(); }
   };
   const go = async (create: boolean) => {
@@ -1780,14 +1782,24 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
   $('acct-login').onclick = () => void go(false);
   $('acct-register').onclick = () => void go(true);
   pass.addEventListener('keydown', (e) => { if (e.key === 'Enter') void go(false); });
-  $('acct-logout').onclick = async () => {
+  const logOut = async () => {
     account.queue(save, 0);
     await account.flush();
     await account.logout();
     // The voyage stays with the account, not with this browser.
     freshProgress();
     localStorage.removeItem(OWNER);
+  };
+  $('acct-logout').onclick = async () => {
+    await logOut();
     msg.textContent = 'Logged out. Your voyage is safe in your account.';
+  };
+  // From the ship's log: save, log out and go back to the title screen.
+  $('menu-logout').onclick = async () => {
+    if (!confirm('Log out? Your voyage is saved to your account.')) return;
+    $('menu-logout').textContent = 'Saving...';
+    await logOut();
+    location.reload();
   };
   account.onChange();
   void account.resume().then((remote) => { if (remote && remote.updated) adoptSave(remote); });
