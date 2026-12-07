@@ -137,7 +137,8 @@ html, body {
 
 /* The ship's signboard over the title card: planks in a rope frame, hung on two ropes. */
 .title-sign { position: relative; flex: none; padding-top: 30px; margin: 0 -14px; z-index: 2; transform-origin: 50% 0; animation: sign-sway 7s ease-in-out infinite alternate; }
-.sign-rope { position: absolute; top: 0; width: 8px; height: 40px; background: repeating-linear-gradient(135deg, #d8bc80 0 4px, #8a6a3a 4px 7px); box-shadow: 2px 0 0 rgba(0,0,0,.3); }
+/* The ropes run up off the top of the screen. */
+.sign-rope { position: absolute; bottom: calc(100% - var(--rope, 40px)); width: 8px; height: 120vh; background: repeating-linear-gradient(135deg, #d8bc80 0 4px, #8a6a3a 4px 7px); box-shadow: 2px 0 0 rgba(0,0,0,.3); }
 .sign-rope.l { left: 44px; } .sign-rope.r { right: 44px; }
 .sign-frame { position: relative; height: 190px; padding: 9px; background: repeating-linear-gradient(135deg, #e0c68c 0 5px, #b8965a 5px 8px, #8a6a3a 8px 10px); box-shadow: 0 0 0 3px #4a2c16, 8px 10px 0 3px rgba(0,0,0,.35); }
 .sign-wood { position: relative; height: 100%; overflow: hidden; box-shadow: inset 0 0 0 3px #3a2010;
@@ -176,7 +177,7 @@ html, body {
 @keyframes sign-glint { 0%, 55% { background-position: 150% 0, 0 0; } 85%, 100% { background-position: -50% 0, 0 0; } }
 @media (max-height: 760px), (max-width: 480px) {
   .title-sign { padding-top: 14px; }
-  .sign-rope { height: 22px; }
+  .title-sign { --rope: 22px; }
   .sign-frame { height: 132px; }
   .sign-wheel { width: 150px; height: 150px; margin: -75px 0 0 -75px; }
   .sign-anchor { top: 12px; width: 26px; height: 32px; }
