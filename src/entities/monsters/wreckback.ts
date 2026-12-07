@@ -65,7 +65,11 @@ const col = (h: string) => new THREE.Color(h);
 const WINE = col('#7a2c3c'), RUST = col('#b5483a'), RIM = col('#e9b877'), BONE = col('#e2d0a8'), BONE_D = col('#c2a67c');
 const DARK = col('#3a1620'), WOOD = col('#7a5632'), WOOD_D = col('#57391f'), WOOD_L = col('#a07c4c'), ALGAE = col('#4c8f62');
 const GOLD = col('#f0b534'), GOLD_L = col('#ffe38a'), IRON = col('#2b3038'), IRON_L = col('#4a525e'), BARN = col('#d5cfb8'), SAIL = col('#cfc6a4');
+const DEEP = col('#55203a'), ROPE = col('#b9a26a'), ROPE_D = col('#84744c'), RUSTY = col('#8a4a2a');
+const CORAL = col('#ff7f6a'), CORAL_L = col('#ffc2a0'), AMBER = col('#ffab3d'), VIOLET = col('#a85cc8'), VIOLET_L = col('#dba6ee');
+const ANEM = col('#e8559c'), ANEM_L = col('#ffd0e4'), KELP = col('#3f7d4e'), KELP_L = col('#7fb86a');
 const tmpC = new THREE.Color();
+const UP = new THREE.Vector3(0, 1, 0);
 
 function hash(x: number, y: number, z: number): number {
   const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
@@ -102,6 +106,47 @@ function place<T extends THREE.BufferGeometry>(g: T, x: number, y: number, z: nu
 }
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+type Paint = (x: number, y: number, z: number) => THREE.Color;
+
+/** A square bar from a to b (ropes, rails, net strands). */
+function beam(a: number[], b: number[], t: number, fn: Paint): THREE.BufferGeometry {
+  const va = new THREE.Vector3(a[0], a[1], a[2]), vb = new THREE.Vector3(b[0], b[1], b[2]);
+  const g = new THREE.BoxGeometry(t, va.distanceTo(vb), t);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, vb.clone().sub(va).normalize()));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  return facet(g, fn);
+}
+
+/** A little branching coral growing along +Y, then tilted about Z and moved into place. */
+function coral(out: THREE.BufferGeometry[], x: number, y: number, z: number, s: number, c1: THREE.Color, c2: THREE.Color, tilt = 0) {
+  for (let i = 0; i < 5; i++) {
+    const h = (1.0 - i * 0.13) * s;
+    const g = new THREE.ConeGeometry(0.12 * s, h, 4);
+    g.translate(0, h * 0.45, 0);
+    if (i) g.rotateZ(0.55 + (i % 2) * 0.25);
+    g.rotateY(i * 1.65 + x);
+    g.rotateZ(tilt);
+    g.translate(x, y, z);
+    out.push(facet(g, mix(c1, c2)));
+  }
+}
+
+/** A sea anemone: a stub with a ring of pale-tipped tentacles. */
+function anemone(out: THREE.BufferGeometry[], x: number, y: number, z: number, s: number, tilt = 0) {
+  const parts: THREE.BufferGeometry[] = [facet(place(new THREE.CylinderGeometry(0.17 * s, 0.22 * s, 0.3 * s, 5), 0, 0.15 * s, 0), mix(ANEM, VIOLET))];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const g = new THREE.ConeGeometry(0.055 * s, 0.45 * s, 3);
+    g.translate(0, 0.22 * s, 0);
+    g.rotateZ(-0.6);
+    g.translate(0.1 * s, 0.28 * s, 0);
+    g.rotateY(a);
+    parts.push(facet(g, mix(ANEM_L, ANEM)));
+  }
+  for (const g of parts) out.push(place(g, x, y, z, 0, 0, tilt));
+}
+
+const shellY = (x: number, z: number) => 1.15 * Math.sqrt(Math.max(0.02, 1 - (x / 3.1) ** 2 - (z / 2.6) ** 2));
 
 // ───────────────────────── static geometry ─────────────────────────
 
@@ -160,6 +205,75 @@ function wreckGeometry(): { wood: THREE.BufferGeometry[]; glow: THREE.BufferGeom
   // The broken keel beam juts forward over the face like a ram.
   wood.push(facet(place(new THREE.BoxGeometry(0.34, 0.34, 3.0), 0.15, 1.55, -2.3, 0.1, 0.05, 0.3), mix(WOOD_D, WOOD, ALGAE)));
   wood.push(facet(place(new THREE.ConeGeometry(0.24, 0.9, 4), 0.25, 1.36, -4.2, -Math.PI / 2 + 0.1, 0.05, 0), mix(WOOD_L, WOOD)));
+  // Deck seams, a broken rail and the ship's wheel.
+  for (const x of [-1.05, -0.35, 0.35, 1.05]) wood.push(facet(place(new THREE.BoxGeometry(0.05, 0.03, 3.05), x, 1.94, 0.5), () => WOOD_D));
+  for (const s of [-1, 1]) {
+    const zs = s > 0 ? [-0.3, 0.5, 1.3] : [0.9, 1.6];
+    for (const z of zs) wood.push(facet(place(new THREE.BoxGeometry(0.09, 0.5, 0.09), s * 1.6, 2.18, z), mix(WOOD, WOOD_D)));
+    wood.push(facet(place(new THREE.BoxGeometry(0.11, 0.09, s > 0 ? 2.5 : 1.3), s * 1.6, 2.46, s > 0 ? 0.75 : 1.4), mix(WOOD_L, WOOD)));
+  }
+  wood.push(facet(place(new THREE.BoxGeometry(0.13, 0.75, 0.13), -0.75, 2.3, 1.35), mix(WOOD_D, WOOD)));
+  wood.push(facet(place(new THREE.TorusGeometry(0.42, 0.055, 4, 8), -0.75, 2.75, 1.22), mix(WOOD_L, WOOD)));
+  for (let i = 0; i < 4; i++) wood.push(facet(place(new THREE.BoxGeometry(1.08, 0.05, 0.05), -0.75, 2.75, 1.22, 0, 0, (i * Math.PI) / 4), mix(WOOD, WOOD_D)));
+  wood.push(facet(place(new THREE.OctahedronGeometry(0.09, 0), -0.75, 2.75, 1.17), () => GOLD));
+  // Window mullions (one pane cracked), and an iron strap with rivets across the transom.
+  for (const x of [-1.05, 0, 1.05]) {
+    wood.push(facet(place(new THREE.BoxGeometry(0.05, 0.62, 0.05), x, 1.35, 2.28), () => DARK));
+    wood.push(facet(place(new THREE.BoxGeometry(0.57, 0.05, 0.05), x, 1.38, 2.28), () => DARK));
+  }
+  wood.push(beam([-1.3, 1.08, 2.28], [-0.85, 1.62, 2.28], 0.05, () => DARK));
+  wood.push(beam([-1.12, 1.3, 2.28], [-0.82, 1.2, 2.28], 0.04, () => DARK));
+  wood.push(facet(place(new THREE.BoxGeometry(2.5, 0.12, 0.06), 0, 0.12, 2.23), mix(IRON, IRON_L)));
+  for (const x of [-1.05, -0.5, 0.5, 1.05]) wood.push(facet(place(new THREE.OctahedronGeometry(0.07, 0), x, 0.12, 2.28), () => IRON_L));
+  // Rigging: shrouds from the mast to the rails, ratlines, and one rope hanging loose.
+  const top = [-0.36, 4.55, 0.4];
+  const rope = mix(ROPE, ROPE_D);
+  wood.push(beam(top, [1.6, 2.5, 1.7], 0.06, rope));
+  wood.push(beam(top, [1.6, 2.5, 0.3], 0.06, rope));
+  wood.push(beam(top, [-1.6, 2.5, 1.7], 0.06, rope));
+  for (const f of [0.45, 0.7, 0.92]) {
+    wood.push(beam([top[0] + (1.6 - top[0]) * f, top[1] + (2.5 - top[1]) * f, top[2] + (1.7 - top[2]) * f], [top[0] + (1.6 - top[0]) * f, top[1] + (2.5 - top[1]) * f, top[2] + (0.3 - top[2]) * f], 0.045, rope));
+  }
+  wood.push(beam(top, [-1.1, 3.2, -0.9], 0.055, rope));
+  wood.push(beam([-1.1, 3.2, -0.9], [-1.25, 2.0, -1.0], 0.055, rope));
+  // A torn fishing net draped down the port side, with cork floats.
+  const net = mix(ROPE_D, KELP);
+  const nt = (z: number) => [-1.86, 1.95, z], nb = (z: number) => [-1.2 - (z < 0 ? 0 : 0.05), 0.45 + (z < -0.6 ? 0.5 : 0), z + 0.15];
+  for (const z of [-1.3, -0.9, -0.5, -0.1, 0.3, 0.7]) {
+    wood.push(beam(nt(z), nb(z), 0.04, net));
+    wood.push(facet(place(new THREE.OctahedronGeometry(0.1, 0), -1.9, 2.0, z), () => AMBER));
+  }
+  for (const f of [0.05, 0.38, 0.7]) {
+    const a = nt(-1.3), b = nb(-1.3), c2 = nt(0.7), d = nb(0.7);
+    wood.push(beam([a[0] + (b[0] - a[0]) * f - 0.02, a[1] + (b[1] - a[1]) * f, a[2]], [c2[0] + (d[0] - c2[0]) * f - 0.02, c2[1] + (d[1] - c2[1]) * f, c2[2]], 0.04, net));
+  }
+  // A rusty chain sagging across the torn end.
+  for (let i = 0; i < 10; i++) {
+    const u = i / 9;
+    const g = new THREE.OctahedronGeometry(0.13, 0).scale(i % 2 ? 0.55 : 1, 1.25, i % 2 ? 1 : 0.55);
+    wood.push(facet(place(g, 1.45 - u * 2.9, 2.0 - Math.sin(u * Math.PI) * 0.95, -1.05 - Math.sin(u * Math.PI) * 0.35, 0, 0, (u - 0.5) * 2.2), mix(RUSTY, IRON_L)));
+  }
+  // A treasure chest wedged at the broken end of the deck, lid sprung.
+  wood.push(facet(place(new THREE.BoxGeometry(0.8, 0.42, 0.5), 0.95, 2.12, -0.6, 0, 0.5, 0.12), mix(WOOD_D, WOOD)));
+  wood.push(facet(place(new THREE.BoxGeometry(0.84, 0.1, 0.54), 0.95, 2.52, -0.42, -0.9, 0.5, 0.12), mix(WOOD, WOOD_L)));
+  for (const dx of [-0.25, 0.25]) wood.push(facet(place(new THREE.BoxGeometry(0.09, 0.46, 0.54), 0.95 + dx * 0.88, 2.12 + dx * 0.1, -0.6 - dx * 0.48, 0, 0.5, 0.12), mix(GOLD, GOLD_L)));
+  glow.push(place(new THREE.BoxGeometry(0.62, 0.1, 0.34), 0.95, 2.36, -0.6, 0, 0.5, 0.12));
+  glow.push(place(new THREE.OctahedronGeometry(0.09, 0), 0.6, 2.02, -1.05));
+  glow.push(place(new THREE.OctahedronGeometry(0.07, 0), 1.25, 2.0, -1.0));
+  // Growth on the timber: coral, anemones, extra barnacles.
+  coral(wood, 1.78, 1.6, 1.75, 0.8, CORAL, CORAL_L, -1.2);
+  coral(wood, -1.55, 1.2, 1.75, 0.7, VIOLET, VIOLET_L, 1.2);
+  coral(wood, -1.2, 1.95, -0.3, 0.75, AMBER, CORAL_L);
+  coral(wood, 1.2, 1.95, 1.6, 0.6, CORAL, AMBER);
+  anemone(wood, 1.72, 1.45, -0.35, 1.0, -1.2);
+  anemone(wood, 0.3, 1.95, -0.7, 0.9);
+  anemone(wood, -1.2, 1.95, 0.5, 0.75);
+  anemone(wood, 1.55, 1.05, 1.6, 0.8, -1.2);
+  for (const [x, y, z, rr] of [[1.5, 0.85, -0.6, -1.2], [1.68, 1.35, 0.9, -1.2], [1.4, 0.6, 1.3, -1.2], [-1.45, 0.9, 1.55, 1.2], [0.5, 1.4, 2.24, 0], [-0.5, 0.9, 2.24, 0], [1.2, 0.75, 2.24, 0]]) {
+    const g = new THREE.CylinderGeometry(0.09, 0.18, 0.24, 5);
+    if (!rr) g.rotateX(Math.PI / 2);
+    wood.push(facet(place(g, x, y, z, 0, 0, rr), mix(BARN, BONE_D)));
+  }
   // Barnacles on the hull.
   for (const [x, y, z, r] of [[1.75, 1.5, 1.4, -1.2], [1.6, 1.2, 1.0, -1.2], [-1.8, 1.55, 0.2, 1.2], [-1.6, 1.1, 1.3, 1.2], [-1.75, 1.5, -0.4, 1.2]]) {
     wood.push(facet(place(new THREE.CylinderGeometry(0.1, 0.2, 0.26, 5), x, y, z, 0, 0, r), mix(BARN, BONE_D)));
@@ -170,16 +284,43 @@ function wreckGeometry(): { wood: THREE.BufferGeometry[]; glow: THREE.BufferGeom
 function bodyGeometry(): { shell: THREE.BufferGeometry; glow: THREE.BufferGeometry } {
   const parts: THREE.BufferGeometry[] = [];
   // Carapace: a wide flattened dome.
-  const dome = new THREE.IcosahedronGeometry(1, 1);
+  const dome = new THREE.IcosahedronGeometry(1, 2);
   const dp = dome.getAttribute('position');
-  for (let i = 0; i < dp.count; i++) if (dp.getY(i) < 0) dp.setY(i, dp.getY(i) * 0.5);
+  for (let i = 0; i < dp.count; i++) {
+    const x = dp.getX(i), y = dp.getY(i), z = dp.getZ(i);
+    if (y < 0.02) { dp.setY(i, y * 0.5); continue; }
+    // Lumpy on top, with two long ridges and a cross furrow.
+    const n = hash(Math.round(x * 40), Math.round(y * 40), Math.round(z * 40));
+    const k = 1 + (n - 0.5) * 0.1 * Math.min(1, y * 3) + 0.09 * Math.exp(-(((Math.abs(x) - 0.4) / 0.09) ** 2)) * y - 0.05 * Math.exp(-(((z + 0.45) / 0.07) ** 2)) * y;
+    dp.setXYZ(i, x * k, y * k, z * k);
+  }
   dome.scale(3.1, 1.15, 2.6);
   parts.push(facet(dome, (x, y, z) => {
     if (y < -0.12) return tmpC.copy(BONE_D).lerp(BONE, hash(Math.round(x * 2), 1, Math.round(z * 2)));
-    tmpC.copy(WINE).lerp(RUST, hash(Math.round(x * 1.4), Math.round(y * 3), Math.round(z * 1.4)));
-    if (y < 0.28) tmpC.lerp(RIM, 0.6);
+    const n = hash(Math.round(x * 2.3), Math.round(y * 5), Math.round(z * 2.3));
+    tmpC.copy(WINE).lerp(RUST, n);
+    if (y > 0.7) tmpC.lerp(DEEP, 0.3 + n * 0.5);
+    if (n > 0.88) tmpC.lerp(BONE, 0.3);
+    if (y < 0.3) tmpC.lerp(RIM, 0.35 + n * 0.4);
     return tmpC;
   }));
+  // Knobs along the ridges and a row of warts behind the eyes.
+  for (const s of [-1, 1]) {
+    for (let j = 0; j < 4; j++) {
+      const x = s * (1.2 + j * 0.08), z = -2.0 + j * 0.42;
+      parts.push(facet(place(new THREE.ConeGeometry(0.2, 0.42 + (j % 2) * 0.14, 4), x, shellY(x, z) + 0.12, z, -0.5), mix(RUST, RIM)));
+    }
+    for (let j = 0; j < 3; j++) {
+      const x = s * (2.0 + j * 0.3), z = -1.35 + j * 0.5;
+      parts.push(facet(place(new THREE.TetrahedronGeometry(0.2, 0), x, shellY(x, z) + 0.05, z), mix(DEEP, WINE)));
+    }
+  }
+  coral(parts, -2.3, shellY(-2.3, 0.7) - 0.05, 0.7, 0.9, VIOLET, VIOLET_L, 0.5);
+  coral(parts, 2.45, shellY(2.45, -0.5) - 0.05, -0.5, 0.75, AMBER, CORAL_L, -0.5);
+  coral(parts, -0.2, shellY(-0.2, -2.0) - 0.05, -2.0, 0.55, CORAL, CORAL_L);
+  anemone(parts, -1.75, shellY(-1.75, -1.55) - 0.05, -1.55, 1.0, 0.3);
+  anemone(parts, 2.3, shellY(2.3, 1.0) - 0.05, 1.0, 1.1, -0.5);
+  anemone(parts, 0.75, shellY(0.75, -2.1) - 0.05, -2.1, 0.8);
   // Soft pale underside.
   parts.push(facet(place(new THREE.IcosahedronGeometry(1, 0).scale(2.35, 0.5, 1.95), 0, -0.55, 0), mix(BONE, BONE_D)));
   // Dark face and mouth.
@@ -223,12 +364,32 @@ function bodyGeometry(): { shell: THREE.BufferGeometry; glow: THREE.BufferGeomet
 
 function legGeometry(): { femur: THREE.BufferGeometry; tibia: THREE.BufferGeometry } {
   const f: THREE.BufferGeometry[] = [];
-  f.push(facet(place(new THREE.CylinderGeometry(0.3, 0.46, L1, 5), L1 / 2, 0, 0, 0, 0, -Math.PI / 2), mix(WINE, RUST)));
+  f.push(facet(place(new THREE.CylinderGeometry(0.3, 0.46, L1, 5), L1 / 2, 0, 0, 0, 0, -Math.PI / 2), (x, y, z) => {
+    tmpC.copy(WINE).lerp(RUST, hash(Math.round(x * 3), 2, Math.round(z * 5)));
+    if (y > 0.12) tmpC.lerp(DEEP, 0.45);
+    else if (y < -0.12) tmpC.lerp(RIM, 0.45);
+    return tmpC;
+  }));
   f.push(facet(place(new THREE.OctahedronGeometry(0.5, 0), L1, 0, 0), mix(RUST, RIM)));
   f.push(facet(place(new THREE.ConeGeometry(0.2, 0.9, 4), L1 - 0.1, 0.6, 0, 0, 0, -0.3), () => BONE));
+  // Hip socket, a pale band, and a row of spines along the top of the thigh.
+  f.push(facet(place(new THREE.OctahedronGeometry(0.56, 0), 0, 0, 0), mix(DEEP, WINE)));
+  f.push(facet(place(new THREE.CylinderGeometry(0.33, 0.36, 0.22, 5), L1 * 0.72, 0, 0, 0, 0, -Math.PI / 2), mix(RIM, BONE_D)));
+  for (let i = 0; i < 4; i++) f.push(facet(place(new THREE.ConeGeometry(0.1, 0.42 - i * 0.04, 3), 0.55 + i * 0.5, 0.42 - i * 0.03, (i % 2 ? 0.1 : -0.1), 0, 0, -0.25), mix(BONE, RIM)));
+  for (const z of [-1, 1]) f.push(facet(place(new THREE.BoxGeometry(L1 * 0.7, 0.06, 0.05), L1 * 0.42, -0.02, z * 0.34), () => DEEP));
   const len = L2 + TIP;
-  const t = facet(place(new THREE.ConeGeometry(0.36, len, 4), len / 2, 0, 0, 0, 0, -Math.PI / 2), (x) => tmpC.copy(RUST).lerp(BONE, clamp((x - 1.0) / 1.2, 0, 1)));
-  return { femur: mergeGeometries(f), tibia: t };
+  const t: THREE.BufferGeometry[] = [];
+  t.push(facet(place(new THREE.ConeGeometry(0.36, len, 4), len / 2, 0, 0, 0, 0, -Math.PI / 2), (x, y) => {
+    tmpC.copy(y > 0 ? WINE : RUST).lerp(BONE, clamp((x - 1.2) / 1.2, 0, 1));
+    return tmpC;
+  }));
+  // Bristles down the shin.
+  for (let i = 0; i < 6; i++) {
+    const x = 0.35 + i * 0.36;
+    t.push(facet(place(new THREE.ConeGeometry(0.035, 0.5, 3), x, 0.3 - x * 0.07, (i % 2 ? 0.12 : -0.12), (i % 2 ? 0.5 : -0.5), 0, -0.5), mix(DARK, DEEP)));
+  }
+  t.push(facet(place(new THREE.ConeGeometry(0.09, 0.4, 3), 0.25, -0.34, 0, 0, 0, Math.PI + 0.3), () => BONE));
+  return { femur: mergeGeometries(f), tibia: mergeGeometries(t) };
 }
 
 /** Arm pieces, all pointing along -Z from their joint. */
@@ -237,6 +398,9 @@ function armGeometry(): { upper: THREE.BufferGeometry; fore: THREE.BufferGeometr
   const fore = mergeGeometries([
     facet(place(new THREE.CylinderGeometry(0.36, 0.52, 1.8, 5), 0, 0, -0.9, Math.PI / 2), mix(WINE, RUST)),
     facet(place(new THREE.ConeGeometry(0.18, 0.7, 4), 0, 0.55, -1.0, -0.4), () => BONE),
+    facet(place(new THREE.ConeGeometry(0.13, 0.5, 4), 0, 0.5, -0.45, -0.4), () => BONE),
+    facet(place(new THREE.ConeGeometry(0.14, 0.5, 4), 0, 0.58, -1.5, -0.4), () => BONE),
+    facet(place(new THREE.CylinderGeometry(0.56, 0.5, 0.2, 5), 0, 0, -1.72, Math.PI / 2), mix(RIM, BONE_D)),
   ]);
   const tipC = (z0: number) => (_x: number, _y: number, z: number) => tmpC.copy(RUST).lerp(BONE, clamp((z0 - z) / 1.0, 0, 1));
   const palmParts: THREE.BufferGeometry[] = [];
@@ -250,11 +414,22 @@ function armGeometry(): { upper: THREE.BufferGeometry; fore: THREE.BufferGeometr
   for (const z of [-0.8, -1.5, -2.2]) palmParts.push(facet(place(new THREE.ConeGeometry(0.2, 0.7, 4), 0, 1.15 - Math.abs(z + 1.4) * 0.3, z, -0.3), () => BONE));
   // Fixed lower finger.
   palmParts.push(facet(place(new THREE.ConeGeometry(0.55, 2.0, 4).scale(0.7, 1, 1), 0, -0.5, -3.0, -Math.PI / 2 + 0.12), tipC(-2.8)));
-  for (const z of [-2.6, -3.1]) palmParts.push(facet(place(new THREE.ConeGeometry(0.12, 0.35, 3), 0, -0.2, z), () => BONE));
+  for (let i = 0; i < 5; i++) palmParts.push(facet(place(new THREE.ConeGeometry(0.13 - i * 0.012, 0.42 - i * 0.04, 3), (i % 2 ? 0.07 : -0.07), -0.16 - i * 0.03, -2.2 - i * 0.3), () => BONE));
+  // Old scars and knuckle warts.
+  for (const s of [-1, 1]) {
+    palmParts.push(beam([s * 0.78, 0.55, -0.9], [s * 0.84, -0.15, -1.7], 0.07, () => BONE));
+    palmParts.push(beam([s * 0.72, 0.6, -1.35], [s * 0.8, 0.05, -2.0], 0.06, () => RIM));
+    palmParts.push(facet(place(new THREE.TetrahedronGeometry(0.2, 0), s * 0.62, 0.75, -1.0), mix(DEEP, WINE)));
+    palmParts.push(facet(place(new THREE.TetrahedronGeometry(0.17, 0), s * 0.55, 0.7, -1.9), mix(DEEP, WINE)));
+  }
+  palmParts.push(facet(place(new THREE.CylinderGeometry(0.7, 0.7, 0.08, 6), 0, 0, -0.4, Math.PI / 2), () => GOLD_L));
+  for (let i = 0; i < 6; i++) palmParts.push(facet(place(new THREE.OctahedronGeometry(0.09, 0), Math.cos(i * 1.047) * 0.68, Math.sin(i * 1.047) * 0.68, -0.18), () => GOLD_L));
   // Moving upper finger, pivoting at its base.
   const dParts: THREE.BufferGeometry[] = [];
   dParts.push(facet(place(new THREE.ConeGeometry(0.5, 2.2, 4).scale(0.7, 1, 1), 0, 0.05, -0.95, -Math.PI / 2 - 0.14), tipC(-0.8)));
-  for (const z of [-0.6, -1.15]) dParts.push(facet(place(new THREE.ConeGeometry(0.12, 0.35, 3), 0, -0.28, z, Math.PI), () => BONE));
+  for (let i = 0; i < 5; i++) dParts.push(facet(place(new THREE.ConeGeometry(0.13 - i * 0.012, 0.42 - i * 0.04, 3), (i % 2 ? -0.07 : 0.07), -0.3 + i * 0.035, -0.4 - i * 0.3, Math.PI), () => BONE));
+  dParts.push(beam([0.3, 0.3, -0.3], [0.2, 0.05, -1.1], 0.06, () => BONE));
+  dParts.push(facet(place(new THREE.OctahedronGeometry(0.3, 0), 0, 0.05, 0.05), mix(RIM, BONE_D)));
   return { upper, fore, palm: mergeGeometries(palmParts), dactyl: mergeGeometries(dParts) };
 }
 
@@ -293,6 +468,8 @@ function build(): MonsterRig {
   const softMat = new THREE.MeshBasicMaterial({ color: '#2f8f86' });
   const lampMat = new THREE.MeshBasicMaterial({ color: '#ffd35a' });
   const sandMat = toonMaterial({ color: '#e6cf9c', transparent: true, opacity: 0, depthWrite: false });
+  const puffMat = toonMaterial({ color: '#efdcb0' });
+  const bubbleMat = new THREE.MeshBasicMaterial({ color: '#d4f1ff', transparent: true, opacity: 0.75 });
 
   const bg = bodyGeometry();
   body.add(new THREE.Mesh(bg.shell, shellMat));
@@ -303,7 +480,13 @@ function build(): MonsterRig {
   body.add(belly);
 
   // Eyes on stalks.
-  const stalkG = facet(place(new THREE.CylinderGeometry(0.13, 0.2, 1.1, 4), 0, 0.55, 0), mix(DARK, WINE));
+  const stalkG = mergeGeometries([
+    facet(place(new THREE.CylinderGeometry(0.13, 0.2, 1.1, 4), 0, 0.55, 0), mix(DARK, WINE)),
+    facet(place(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 5), 0, 1.02, 0), mix(RIM, BONE_D)),
+    // Slit pupil and a heavy brow.
+    facet(place(new THREE.OctahedronGeometry(1, 0).scale(0.13, 0.3, 0.12), 0, 1.35, -0.4), () => DARK),
+    facet(place(new THREE.ConeGeometry(0.3, 0.5, 4).scale(1, 1, 0.5), 0, 1.85, 0.12, 0.5), mix(WINE, DEEP)),
+  ]);
   const eyeG = new THREE.OctahedronGeometry(0.44, 0);
   const stalks: THREE.Group[] = [];
   for (const s of [-1, 1]) {
@@ -317,13 +500,38 @@ function build(): MonsterRig {
     stalks.push(g);
   }
   // Antennae and mouthparts.
-  const antG = facet(place(new THREE.ConeGeometry(0.08, 3.4, 3), 0, 1.7, 0), (_x, y) => tmpC.copy(RUST).lerp(RIM, clamp(y / 3.4, 0, 1)));
+  const antParts: THREE.BufferGeometry[] = [facet(place(new THREE.ConeGeometry(0.09, 3.4, 3), 0, 1.7, 0), (_x, y) => tmpC.copy(RUST).lerp(RIM, clamp(y / 3.4, 0, 1)))];
+  // Feathering down both sides.
+  for (let i = 0; i < 9; i++) {
+    for (const s of [-1, 1]) antParts.push(facet(place(new THREE.ConeGeometry(0.03, 0.42 - i * 0.025, 3), s * 0.14, 0.75 + i * 0.28, 0, 0, 0, -s * 1.0), () => RIM));
+  }
+  const antG = mergeGeometries(antParts);
   const antennae: THREE.Mesh[] = [];
   for (const s of [-1, 1]) {
     const a = new THREE.Mesh(antG, shellMat);
     a.position.set(s * 0.3, 0.05, -2.5);
     body.add(a);
     antennae.push(a);
+  }
+  // Short antennules that flick, and a pair of heavy mandibles.
+  const flickG = facet(place(new THREE.ConeGeometry(0.06, 1.1, 3), 0, 0.55, 0), mix(RIM, BONE));
+  const flicks: THREE.Mesh[] = [];
+  const mandG = mergeGeometries([
+    facet(place(new THREE.ConeGeometry(0.22, 1.0, 4).scale(1, 1, 0.7), 0, -0.45, 0, Math.PI), (_x, y) => tmpC.copy(BONE_D).lerp(BONE, clamp(-y, 0, 1))),
+    facet(place(new THREE.ConeGeometry(0.07, 0.28, 3), 0.12, -0.5, 0, 0, 0, Math.PI / 2), () => BONE),
+    facet(place(new THREE.ConeGeometry(0.06, 0.24, 3), 0.1, -0.72, 0, 0, 0, Math.PI / 2), () => BONE),
+  ]);
+  const mandibles: THREE.Mesh[] = [];
+  for (const s of [-1, 1]) {
+    const f = new THREE.Mesh(flickG, shellMat);
+    f.position.set(s * 0.14, 0.0, -2.55);
+    body.add(f);
+    flicks.push(f);
+    const m = new THREE.Mesh(mandG, shellMat);
+    m.position.set(s * 0.95, -0.28, -2.48);
+    m.scale.x = -s;
+    body.add(m);
+    mandibles.push(m);
   }
   const mouthG = facet(place(new THREE.ConeGeometry(0.13, 0.8, 3), 0, -0.4, 0, Math.PI), mix(BONE, RIM));
   const mouth: THREE.Mesh[] = [];
@@ -377,6 +585,76 @@ function build(): MonsterRig {
       legs.push({ root: lr, femur, tibia, hip: new THREE.Vector3(side * hipX[i], -0.45, hipZ[i]), restX: side * footX[i], restZ: footZ[i], side, idx: i, phase: ((i + (side > 0 ? 0 : 1)) % 2) * 0.5 });
     }
   }
+
+  // Things living on the wreck, in the wreck's own tilted space.
+  const wreckG = new THREE.Group();
+  wreckG.position.set(0.15, 0.62, 0.55);
+  wreckG.rotation.set(-0.09, 0.08, 0.1);
+  body.add(wreckG);
+  // Kelp streaming off the timber.
+  const kelpG = mergeGeometries([
+    facet(place(new THREE.ConeGeometry(0.22, 2.6, 3, 3).scale(1, 1, 0.25), 0, 1.3, 0), mix(KELP, KELP_L)),
+    facet(place(new THREE.ConeGeometry(0.15, 1.5, 3).scale(1, 1, 0.25), 0.15, 0.7, 0.05, 0, 1, -0.3), mix(KELP_L, KELP)),
+  ]);
+  const kelp: THREE.Mesh[] = [];
+  for (const [x, y, z, sc] of [[-1.75, 1.9, 1.9, 1], [1.8, 1.9, 2.0, 0.8], [-1.4, 1.9, -0.9, 0.75], [1.85, 1.3, -0.2, 0.6], [0.2, 2.6, 0.9, 0.55]]) {
+    const m = new THREE.Mesh(kelpG, shellMat);
+    m.position.set(x, y, z);
+    m.scale.setScalar(sc);
+    wreckG.add(m);
+    kelp.push(m);
+  }
+  // Two small crabs that have moved in on the deck.
+  const mini: THREE.BufferGeometry[] = [facet(new THREE.OctahedronGeometry(0.22, 0).scale(1.3, 0.55, 1), mix(AMBER, CORAL))];
+  for (const s of [-1, 1]) {
+    mini.push(facet(place(new THREE.OctahedronGeometry(0.1, 0), s * 0.26, 0.02, -0.2), () => CORAL));
+    for (const z of [-0.06, 0.08]) mini.push(facet(place(new THREE.BoxGeometry(0.26, 0.04, 0.04), s * 0.36, -0.05, z, 0, 0, -s * 0.5), () => RUST));
+    mini.push(facet(place(new THREE.BoxGeometry(0.03, 0.12, 0.03), s * 0.08, 0.16, -0.12), () => DARK));
+  }
+  const miniG = mergeGeometries(mini);
+  const minis: THREE.Mesh[] = [];
+  for (let i = 0; i < 2; i++) {
+    const m = new THREE.Mesh(miniG, shellMat);
+    wreckG.add(m);
+    minis.push(m);
+  }
+  // A little school of darters circling the mast.
+  const fishParts: THREE.BufferGeometry[] = [];
+  const FISH = col('#4fbaff'), FISH_B = col('#ffe066');
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + hash(i, 4, 4) * 0.5, rad = 1.5 + hash(i, 8, 2) * 0.7;
+    const f = mergeGeometries([
+      facet(new THREE.OctahedronGeometry(1, 0).scale(0.07, 0.13, 0.3), (_x, y) => (y < 0 ? FISH_B : FISH)),
+      facet(place(new THREE.ConeGeometry(0.12, 0.2, 3).scale(0.3, 1, 1), 0, 0, 0.36, -Math.PI / 2), () => FISH),
+    ]);
+    fishParts.push(place(f, Math.cos(a) * rad, hash(i, 1, 9) * 1.3, Math.sin(a) * rad, 0, -a));
+  }
+  const school = new THREE.Mesh(mergeGeometries(fishParts), shellMat);
+  school.position.set(-0.2, 3.6, 0.2);
+  wreckG.add(school);
+  // Bubbles leaking from the cannon.
+  const bubbleG = new THREE.OctahedronGeometry(0.09, 0);
+  const bubbles: THREE.Mesh[] = [];
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Mesh(bubbleG, bubbleMat);
+    wreckG.add(m);
+    bubbles.push(m);
+  }
+  // Sand kicked up where each foot comes down.
+  const puffParts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05;
+    puffParts.push(place(new THREE.TetrahedronGeometry(0.2 + hash(i, 6, 6) * 0.18, 0), Math.cos(a) * 0.5, 0.2 + hash(i, 3, 3) * 0.3, Math.sin(a) * 0.5, a, a * 1.3, 0));
+  }
+  const puffG = mergeGeometries(puffParts);
+  const puffs: THREE.Mesh[] = [];
+  for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(puffG, puffMat);
+    m.visible = false;
+    root.add(m);
+    puffs.push(m);
+  }
+  let swim = 0, fizz = 0;
 
   // Sand thrown up by the slam: a ring on the seabed and a ring of flying clods.
   const burst = new THREE.Group();
@@ -452,6 +730,37 @@ function build(): MonsterRig {
         -s * (0.45 + Math.sin(time * 0.8 + i * 3) * 0.1 * life + tw * 0.2 * life + cur[P.eyeHot] * 0.35),
       );
     }
+    const chew = Math.max(0, Math.sin(time * 2.2)) * Math.max(0, Math.sin(time * 0.31));
+    for (let i = 0; i < 2; i++) {
+      const s = i ? 1 : -1;
+      mandibles[i].rotation.set(0.25 - cur[P.eyeHot] * 0.3, 0, s * (0.15 + chew * 0.3 * life + cur[P.eyeHot] * (0.75 + Math.sin(time * 13) * 0.12) + (1 - life) * 0.35));
+      flicks[i].rotation.set(-1.25 + Math.sin(time * 9 + i * 2) * 0.22 * life + (1 - life) * -0.5, 0, -s * (0.25 + Math.sin(time * 7.3 + i) * 0.15 * life));
+    }
+    // Life on the wreck.
+    const alarm = cur[P.eyeHot];
+    swim += dt * (0.55 + alarm * 2.2);
+    fizz += dt * (0.3 + alarm * 1.1 + (pose === 'attack' ? 0.8 : 0));
+    school.rotation.y = swim;
+    school.position.y = 3.6 + Math.sin(time * 0.8) * 0.25 + alarm * 0.9;
+    school.scale.set(1 + alarm * 0.7, 1, 1 + alarm * 0.7);
+    for (let i = 0; i < kelp.length; i++) {
+      kelp[i].rotation.set(Math.sin(time * 1.1 + i * 1.9) * 0.16 + cur[P.pitch] * 0.8, i * 1.3, Math.sin(time * 0.8 + i * 2.7) * 0.2 - cur[P.roll] * 0.8);
+    }
+    for (let i = 0; i < 2; i++) {
+      const ph = time * (0.35 + alarm) + i * 2.4;
+      const m = minis[i];
+      m.position.set(i ? 0.2 + Math.sin(ph) * 1.1 : -1.0 + Math.sin(ph * 0.7) * 0.35, 2.02, i ? -0.3 + Math.sin(ph * 0.5) * 0.35 : 0.2 + Math.sin(ph) * 1.0);
+      m.rotation.y = i ? (Math.cos(ph) > 0 ? 0 : Math.PI) : Math.PI / 2 * (Math.cos(ph) > 0 ? 1 : -1);
+      m.position.y += Math.abs(Math.sin(ph * 9)) * 0.03;
+    }
+    for (let i = 0; i < bubbles.length; i++) {
+      const t = fizz + i * 0.37;
+      const u = t - Math.floor(t);
+      const b = bubbles[i];
+      const sz = (0.45 + hash(i, 2, 5) * 0.9) * Math.min(1, u * 10) * (u > 0.85 ? (1 - u) / 0.15 : 1) * (0.25 + life * 0.75);
+      b.position.set(3.25 + Math.sin(time * 3 + i * 2.1) * 0.12 * u + hash(i, 7, 1) * 0.3 * u, 1.0 + u * u * 4.2 + u * 0.6, 0.4 + Math.cos(time * 2.3 + i) * 0.12 * u);
+      b.scale.setScalar(sz * (1 + u * 0.8));
+    }
     for (let i = 0; i < 4; i++) mouth[i].rotation.x = 0.15 + Math.sin(time * (5 + tense * 9) + i * 1.7) * 0.3 * life;
 
     // Glowing parts.
@@ -486,8 +795,24 @@ function build(): MonsterRig {
       }
       if (pose === 'attack' && poseTime < 0.5) fy += Math.max(0, Math.sin(poseTime * Math.PI * 4 + n)) * 0.25 * (1 - poseTime * 2);
       if (curl > 0.001) {
-        c.set(L.hip.x + L.side * 1.1, L.hip.y - 1.3, L.hip.z * 0.8).applyMatrix4(body.matrix);
+        // Dead: legs drawn up and folded, clear of the hull so they still read.
+        c.set(L.hip.x + L.side * (1.9 + (L.idx % 2) * 0.3), L.hip.y - 0.5 - (L.idx % 2) * 0.4, L.hip.z * 1.25).applyMatrix4(body.matrix);
         fx += (c.x - fx) * curl; fy += (c.y - fy) * curl; fz += (c.z - fz) * curl;
+        if (fy < GROUND) fy = GROUND;
+      }
+      // Sand puff as the foot lands (walking), or as the whole beast drops into the slam.
+      let puff = 0;
+      if (walk > 0.05) {
+        const p = step + L.phase - Math.floor(step + L.phase);
+        if (p < 0.3) puff = Math.sin((p / 0.3) * Math.PI) * walk;
+      }
+      if (pose === 'attack' && poseTime < 0.7) puff = Math.max(puff, Math.sin((poseTime / 0.7) * Math.PI));
+      const pm = puffs[n];
+      pm.visible = puff > 0.02;
+      if (pm.visible) {
+        pm.position.set(fx, GROUND, fz);
+        pm.scale.set(0.6 + puff * 1.2, puff * 1.6, 0.6 + puff * 1.2);
+        pm.rotation.y = n + puff;
       }
       const dx = fx - v.x, dy = fy - v.y, dz = fz - v.z;
       const d = Math.hypot(dx, dz);
