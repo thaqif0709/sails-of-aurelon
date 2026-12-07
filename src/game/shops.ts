@@ -3,6 +3,7 @@
  * Marrow, who takes anything), sells upgrades, or sells food that gives a buff for a
  * while. The shipwright mends hulls and sells ship upgrades.
  */
+import { MONSTER_LOOT } from '../shared/monsters';
 
 export type BuffId = 'regen' | 'air' | 'swift' | 'luck';
 
@@ -41,7 +42,7 @@ export interface ShopDef {
 }
 
 const FISH = ['darter', 'silverscale', 'sunfin', 'crabShell', 'crabClaw'];
-const CURIOS = ['pearl', 'fangTooth', 'fangFin', 'trinket', 'relicShard'];
+const CURIOS = ['pearl', 'fangTooth', 'fangFin', 'trinket', 'relicShard', ...MONSTER_LOOT.map((l) => l.id)];
 
 /** Keyed by the piece id the shop's counter belongs to. */
 export const SHOPS: Record<string, ShopDef> = {

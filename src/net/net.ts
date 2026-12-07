@@ -1,5 +1,6 @@
 import type { PlayerNet } from '../player/player';
 import type { SharkEvent, SharkSnap } from '../shared/sharks';
+import type { MonsterEvent, MonsterSnap } from '../shared/monsters';
 
 export interface ShipNet { x: number; z: number; h: number; sp: number; sl: number; r: number; st: [number, number, number] }
 export interface SailorState { ship: ShipNet; p: PlayerNet }
@@ -12,6 +13,8 @@ type Handlers = {
   states(list: [number, SailorState][]): void;
   sharks(list: SharkSnap[]): void;
   sharkEvents(list: SharkEvent[]): void;
+  monsters(list: MonsterSnap[]): void;
+  monsterEvents(list: MonsterEvent[]): void;
   look(id: number, look: Record<string, number>, name: string): void;
   emote(id: number, e: string): void;
   status(s: 'connecting' | 'online' | 'offline' | 'full'): void;
@@ -61,6 +64,8 @@ export class SeaLink {
         case 'states': this.h.states(m.list); break;
         case 'sharks': this.h.sharks(m.list); break;
         case 'sharkEv': this.h.sharkEvents(m.list); break;
+        case 'mons': this.h.monsters(m.list); break;
+        case 'monEv': this.h.monsterEvents(m.list); break;
         case 'look': this.h.look(m.id, m.look, m.name); break;
         case 'emote': this.h.emote(m.id, m.e); break;
         case 'pong': this.h.clock(m.clock + (performance.now() - m.c) / 2); break;

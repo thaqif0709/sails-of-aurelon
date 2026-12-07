@@ -3,6 +3,8 @@ import type { ShipStyle } from '../entities/ship';
 
 /** Everything you carry, own and have found. Kept in the browser, and on the server when signed in. */
 
+import { MONSTER_LOOT } from '../shared/monsters';
+
 export interface ItemDef { name: string; value: number; blurb: string }
 
 export const ITEMS: Record<string, ItemDef> = {
@@ -16,6 +18,8 @@ export const ITEMS: Record<string, ItemDef> = {
   fangFin: { name: 'Fangfin fin', value: 45, blurb: 'Proof you met one and won.' },
   trinket: { name: 'Aurelon trinket', value: 60, blurb: 'Gold worked with stars, from the fallen city.' },
   relicShard: { name: 'Sky-glass shard', value: 140, blurb: 'It hums faintly. From the deepest wrecks.' },
+  // Trophies from the great sea monsters.
+  ...Object.fromEntries(MONSTER_LOOT.map((l) => [l.id, { name: l.name, value: l.value, blurb: l.blurb }])),
 };
 
 export interface UpgradeDef { name: string; blurb: string; levels: { price: number; value: number; label: string }[] }

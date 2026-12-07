@@ -18,6 +18,7 @@ import { loadProfile, buildCustomizer } from './ui/title';
 import { Underwater, type WreckSite } from './world/underwater';
 import { Creatures } from './entities/creatures';
 import { Sharks } from './entities/sharks';
+import { Monsters } from './entities/monsters';
 import { Character } from './entities/character';
 import { Harpoon } from './player/harpoon';
 import { SHOPS, FOODS, BUFFS, REPAIR_PER_POINT, type ShopDef, type BuffId } from './game/shops';
@@ -159,6 +160,8 @@ const link = new SeaLink({
   leave(id) { removeRemote(id); },
   sharks(list) { sharks.receive(list); },
   sharkEvents(list) { sharks.apply(list); },
+  monsters(list) { monsters.receive(list); },
+  monsterEvents(list) { monsters.apply(list); },
   states(list: [number, SailorState][]) {
     for (const [id, s] of list) if (id !== myId) remotes.get(id)?.push(s);
   },
@@ -407,7 +410,43 @@ const sharks = new Sharks({
   },
 });
 scene.add(sharks.group);
-const huntTargets = () => [...creatures.targets, ...sharks.targets];
+
+// The great sea monsters, shared like the sharks: a whole crew fights the same beast.
+const warnEl = $('warn'), flareEl = $('flare');
+let warnT = 0;
+const monsters = new Monsters({
+  send: (m) => link.send(m),
+  myId: () => (link.online ? myId : 0),
+  online: () => link.online,
+  onTell: (name, attack, p) => {
+    if (p.distanceTo(player.world) > 70) return;
+    warnEl.textContent = `${name} · ${attack}`;
+    warnEl.classList.add('on');
+    warnT = 1.6;
+    audio.sfx('tell');
+  },
+  onHurt: (dmg) => { player.hurt(dmg); audio.sfx('bite'); },
+  onRam: (dmg) => { if (player.ship === myRef) { damageHull(dmg); feed('The hull groans under the coils!', 'new'); } },
+  onFlare: (p) => {
+    if (p.distanceTo(player.world) > 40) return;
+    flareEl.classList.remove('on');
+    void flareEl.offsetWidth;
+    flareEl.classList.add('on');
+  },
+  onStruck: (mine, exposed) => { if (mine && exposed) feed('A telling strike! (double damage)', 'gold'); },
+  onKill: (mine, name, p) => {
+    if (mine || p.distanceTo(camera.position) < 90) { audio.sfx('kill'); feed(`${name} is slain!`, 'new'); }
+  },
+  onLoot: (items, bestiary) => {
+    for (const id of items) addItem(id);
+    logBestiary(bestiary);
+    audio.sfx('catch');
+    persist();
+  },
+});
+scene.add(monsters.group);
+const bossEl = $('boss'), bossName = $('boss-name'), bossBar = $('boss-bar');
+const huntTargets = () => [...creatures.targets, ...sharks.targets, ...monsters.targets];
 
 const harpoon = new Harpoon();
 scene.add(harpoon.root);
@@ -501,17 +540,18 @@ const townsfolk = town.spots.filter((sp) => sp.id.startsWith('npc:')).map((sp, k
 });
 
 // Reefs and rocks scrape the hull (not in a safe harbour); the shipwright mends it.
-myShip.onScrape = (speed) => {
+myShip.onScrape = (speed) => damageHull(Math.round(speed * 2.5));
+function damageHull(points: number) {
   if (safeAt(myShip.state.x, myShip.state.z)) return;
   const before = save.hullDamage;
-  save.hullDamage = Math.min(maxHull(), save.hullDamage + Math.round(speed * 2.5));
+  save.hullDamage = Math.min(maxHull(), save.hullDamage + points);
   if (save.hullDamage === before) return;
   audio.sfx('strike');
   const left = maxHull() - save.hullDamage;
   if (left <= maxHull() * 0.5 && before < maxHull() * 0.5) feed('The hull is holed: she sails slow. A shipwright can mend her.', 'new');
   applyUpgrades();
   persist();
-};
+}
 
 /** Counters and boards in Tidehaven: what 'E' does at each 'use:' spot. */
 const townUses = town.spots.filter((sp) => sp.id.startsWith('use:')).map((sp) => {
@@ -839,6 +879,17 @@ function frame(now: number) {
   const inWater = playing && blackoutT <= 0 && (player.mode === 'swim' || player.mode === 'dive');
   creatures.update(dt, t, { pos: player.world, inWater }, camera.position);
   sharks.update(dt, t, { pos: player.world, inWater });
+  monsters.update(dt, t, { pos: player.world, inWater, onShip: !!player.ship }, camera.position);
+  if (warnT > 0) { warnT -= dt; if (warnT <= 0) warnEl.classList.remove('on'); }
+  {
+    const boss = playing ? monsters.nearest(player.world) : null;
+    bossEl.classList.toggle('on', !!boss);
+    if (boss) {
+      bossName.textContent = `${boss.name}, ${boss.title}${boss.exposed ? '  ·  exposed!' : ''}`;
+      bossBar.style.width = `${(boss.hp / boss.max) * 100}%`;
+      bossEl.classList.toggle('exposed', boss.exposed);
+    }
+  }
 
   // Network: send our state 10 times a second.
   sendAcc += dt;
@@ -1156,4 +1207,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town };
+(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town };

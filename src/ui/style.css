@@ -233,3 +233,17 @@ input[type=password] { display: block; width: 100%; padding: 7px 9px; font: inhe
 
 /* Set sail waits for an account. */
 #set-sail.locked { filter: grayscale(0.7) brightness(0.9); cursor: not-allowed; }
+
+/* Sea monsters: health bar, attack warnings, the Vesperwick's blinding flare. */
+#boss { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); width: 420px; text-align: center; display: none; }
+#boss.on { display: block; }
+#boss-name { font-family: 'Silkscreen', monospace; font-size: 13px; letter-spacing: 1px; text-shadow: 2px 2px 0 rgba(0,0,0,.6); }
+#boss .vbar { height: 10px; margin-top: 4px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.4); }
+#boss-bar { height: 100%; background: #c8463a; transition: width .2s; }
+#boss.exposed #boss-bar { background: #ffcf4a; }
+#boss.exposed #boss-name { color: #ffdf7a; }
+#warn { position: absolute; top: 34%; left: 50%; transform: translateX(-50%); font-family: 'Silkscreen', monospace; font-size: 20px; color: #ff8a6a; text-shadow: 2px 2px 0 rgba(0,0,0,.7); opacity: 0; transition: opacity .15s; pointer-events: none; white-space: nowrap; }
+#warn.on { opacity: 1; animation: tip-pulse .25s infinite alternate; }
+#flare { position: absolute; inset: 0; background: #fffbe8; opacity: 0; pointer-events: none; }
+#flare.on { animation: flare 3s ease-out; }
+@keyframes flare { 0% { opacity: 0; } 4% { opacity: 1; } 55% { opacity: .85; } 100% { opacity: 0; } }
