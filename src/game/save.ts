@@ -37,6 +37,14 @@ export const UPGRADES: Record<string, UpgradeDef> = {
     name: 'Harpoon line', blurb: 'Reach farther.',
     levels: [{ price: 0, value: 18, label: '18 m of line' }, { price: 110, value: 26, label: '26 m of line' }],
   },
+  hull: {
+    name: 'Hull planking', blurb: 'A tougher hull shrugs off reefs.',
+    levels: [{ price: 0, value: 100, label: '100 hull' }, { price: 180, value: 150, label: '150 hull, oak' }, { price: 480, value: 220, label: '220 hull, copper-sheathed' }],
+  },
+  rig: {
+    name: 'Rigging', blurb: 'Better sails and lines, more speed.',
+    levels: [{ price: 0, value: 1, label: 'Hemp rigging' }, { price: 220, value: 1.12, label: '+12% speed' }, { price: 520, value: 1.25, label: '+25% speed' }],
+  },
   fins: {
     name: 'Swim fins', blurb: 'Swim faster underwater.',
     levels: [{ price: 0, value: 1, label: 'Bare feet' }, { price: 120, value: 1.35, label: 'Kelp-leather fins' }],
@@ -55,6 +63,10 @@ export interface SaveData {
   discovered: string[];
   bestiary: Record<string, number>;
   looted: Record<string, number>;
+  /** Food buffs: id to the time (ms since 1970) it wears off. */
+  buffs: Record<string, number>;
+  /** Hull damage taken, in points (0 = sound). */
+  hullDamage: number;
   updated: number;
 }
 
@@ -114,6 +126,8 @@ export function normalize(raw: Partial<SaveData> | null | undefined, defaults: P
     discovered: Array.isArray(r.discovered) ? r.discovered.filter((x): x is string => typeof x === 'string').slice(0, 64) : [],
     bestiary: dict(r.bestiary),
     looted,
+    buffs: dict(r.buffs),
+    hullDamage: Math.max(0, Math.floor(num(r.hullDamage))),
     updated: num(r.updated),
   };
 }

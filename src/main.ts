@@ -4,7 +4,8 @@ import { PixelPipeline } from './render/pixel';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { floraUniforms } from './world/flora';
-import { buildIslands, ISLANDS, VILLAGE, nearestIsland, terrainHeight } from './world/islands';
+import { buildTown } from './world/hub/town';
+import { buildIslands, ISLANDS, VILLAGE, HUB, nearestIsland, terrainHeight, safeAt } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
 import { Ship, DECK_Y } from './entities/ship';
@@ -19,6 +20,7 @@ import { Creatures } from './entities/creatures';
 import { Sharks } from './entities/sharks';
 import { Character } from './entities/character';
 import { Harpoon } from './player/harpoon';
+import { SHOPS, FOODS, BUFFS, REPAIR_PER_POINT, type ShopDef, type BuffId } from './game/shops';
 import { ITEMS, UPGRADES, loadLocal, saveLocal, normalize, upgradeValue, itemCount, satchelValue, type SaveData } from './game/save';
 import { addBoxSolid, addCircle } from './world/collide';
 import { toonMaterial } from './render/materials';
@@ -47,6 +49,8 @@ const water = new Water();
 scene.add(water.mesh);
 const islands = buildIslands();
 scene.add(islands.group);
+const town = buildTown();
+scene.add(town.group);
 
 const sunLight = new THREE.DirectionalLight(0xffffff, 2);
 sunLight.castShadow = true;
@@ -77,21 +81,21 @@ const myRef: ShipRef = { id: myId, ship: myShip, mine: true };
 player.board(myRef, 0.7, -4.4);
 
 function placeShipAtStart() {
-  // Somewhere in open water south of Dawnwatch, facing the island.
-  for (let tries = 0; tries < 50; tries++) {
-    const x = 20 + (Math.random() - 0.5) * 140;
-    const z = -10 + Math.random() * 60;
+  // In Tidehaven's harbour, off the south piers, bow towards the town.
+  for (let tries = 0; tries < 60; tries++) {
+    const x = HUB.x + (Math.random() - 0.5) * 60;
+    const z = HUB.z + HUB.r + 30 + Math.random() * 15; // beyond the pier ends
     let clear = true;
     for (let k = -12; k <= 12 && clear; k += 3) if (terrainHeight(x, z + k) > -4) clear = false;
     if (clear) {
       myShip.state.x = x;
       myShip.state.z = z;
-      myShip.state.heading = Math.atan2(x - 0, z + 170) * 0.6;
+      myShip.state.heading = 0; // bow along -Z, facing the harbour
       return;
     }
   }
-  myShip.state.x = 40;
-  myShip.state.z = 40;
+  myShip.state.x = HUB.x;
+  myShip.state.z = HUB.z + HUB.r + 35;
 }
 placeShipAtStart();
 
@@ -273,8 +277,8 @@ function openMenu(open: boolean) {
 $('menu-close').onclick = () => openMenu(false);
 window.addEventListener('keydown', (e) => {
   if (!playing) return;
-  if (!tradeEl.classList.contains('hidden')) {
-    if (e.code === 'Escape' || e.code === 'Tab' || e.code === 'KeyE') { e.preventDefault(); openTrade(false); }
+  if (!tradeEl.classList.contains('hidden') || !boardEl.classList.contains('hidden')) {
+    if (e.code === 'Escape' || e.code === 'Tab' || e.code === 'KeyE') { e.preventDefault(); openTrade(false); openBoard(false); }
     return;
   }
   if (e.code === 'Tab') { e.preventDefault(); openMenu(menuEl.classList.contains('hidden')); }
@@ -423,6 +427,13 @@ function applyUpgrades() {
   player.swimBoost = upgradeValue(save, 'fins');
   harpoon.damage = upgradeValue(save, 'harpoon');
   harpoon.range = upgradeValue(save, 'line');
+  // Food buffs, and the ship: rigging speeds it up, a badly holed hull slows it.
+  if (buffActive('air')) player.maxOxygen *= 1.4;
+  if (buffActive('swift')) player.swimBoost *= 1.25;
+  player.regenMul = buffActive('regen') ? 3 : 1;
+  const hull = 1 - Math.min(save.hullDamage, maxHull()) / maxHull();
+  myShip.speedMul = upgradeValue(save, 'rig') * (hull < 0.5 ? 0.55 + hull * 0.9 : 1);
+  renderBuffs();
 }
 applyUpgrades();
 player.oxygen = player.maxOxygen;
@@ -478,42 +489,121 @@ marrow.root.rotation.y = 0.35 + Math.PI;
 scene.add(marrow.root);
 addCircle(TRADER.x, TRADER.z, 0.5, TRADER.y - 1, TRADER.y + 2);
 
+// Tidehaven's townsfolk, one at each 'npc:' spot the buildings mark.
+const townsfolk = town.spots.filter((sp) => sp.id.startsWith('npc:')).map((sp, k) => {
+  const r = (n: number, salt: number) => (k * 7 + salt * 13 + sp.id.length) % n;
+  const c = new Character({ skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(9, 4), pants: r(9, 5), sash: r(9, 6), hat: r(5, 7), hatColor: r(9, 8) });
+  c.root.position.copy(sp.pos);
+  c.root.rotation.y = sp.facing + Math.PI; // the model's front is +Z
+  scene.add(c.root);
+  addCircle(sp.pos.x, sp.pos.z, 0.45, sp.pos.y - 1, sp.pos.y + 2);
+  return { c, spot: sp };
+});
+
+// Reefs and rocks scrape the hull (not in a safe harbour); the shipwright mends it.
+myShip.onScrape = (speed) => {
+  if (safeAt(myShip.state.x, myShip.state.z)) return;
+  const before = save.hullDamage;
+  save.hullDamage = Math.min(maxHull(), save.hullDamage + Math.round(speed * 2.5));
+  if (save.hullDamage === before) return;
+  audio.sfx('strike');
+  const left = maxHull() - save.hullDamage;
+  if (left <= maxHull() * 0.5 && before < maxHull() * 0.5) feed('The hull is holed: she sails slow. A shipwright can mend her.', 'new');
+  applyUpgrades();
+  persist();
+};
+
+/** Counters and boards in Tidehaven: what 'E' does at each 'use:' spot. */
+const townUses = town.spots.filter((sp) => sp.id.startsWith('use:')).map((sp) => {
+  const shop = sp.id === 'use:bar' ? 'tavern' : sp.id === 'use:repair' ? 'shipwright' : sp.id === 'use:shop' ? sp.piece : '';
+  const label = shop ? `E  ${SHOPS[shop]?.title ?? 'trade'}` : sp.id === 'use:board' ? 'E  read the notice board' : '';
+  return { spot: sp, shop, label };
+}).filter((u) => u.label && (!u.shop || SHOPS[u.shop]));
+
+const boardEl = $('board');
+function openBoard(open: boolean) {
+  boardEl.classList.toggle('hidden', !open);
+  input.enabled = !open && playing;
+  if (open) input.release();
+}
+$('board-close').onclick = () => openBoard(false);
+
 const tradeEl = $('trade');
-function openTrade(open: boolean) {
+let shopId = 'marrow';
+function openTrade(open: boolean, id = shopId) {
+  shopId = id;
   tradeEl.classList.toggle('hidden', !open);
   input.enabled = !open && playing;
   if (open) { input.release(); renderTrade(); }
 }
+/** What this keeper pays for one of an item, or 0 if they don't buy it. */
+function offer(shop: ShopDef, id: string): number {
+  const b = shop.buys;
+  if (!b || (b.items !== 'all' && !b.items.includes(id))) return 0;
+  return Math.round((ITEMS[id]?.value ?? 0) * b.rate * (buffActive('luck') ? 1.1 : 1));
+}
+function maxHull() { return upgradeValue(save, 'hull'); }
 function renderTrade() {
+  const shop = SHOPS[shopId] ?? SHOPS.marrow;
+  $('trade-title').textContent = shop.title;
+  $('trade-kicker').textContent = shop.kicker;
   const sell = $('sell-list');
   sell.innerHTML = '';
-  const entries = Object.entries(save.items).filter(([, n]) => n > 0);
-  if (!entries.length) sell.innerHTML = '<tr><td class="empty">Your satchel is empty. Hunt, dive, and come back.</td></tr>';
+  $('sell-col').classList.toggle('hidden', !shop.buys);
+  const entries = Object.entries(save.items).filter(([id, n]) => n > 0 && offer(shop, id) > 0);
+  if (!entries.length) sell.innerHTML = `<tr><td class="empty">${Object.keys(save.items).length ? 'Nothing this keeper wants. Try another stall.' : 'Your satchel is empty. Hunt, dive, and come back.'}</td></tr>`;
+  let total = 0;
   for (const [id, n] of entries) {
     const def = ITEMS[id];
+    const g = offer(shop, id) * n;
+    total += g;
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td title="${def.blurb}">${def.name}</td><td class="n">x${n}</td><td class="v">${def.value * n} g</td><td></td>`;
+    tr.innerHTML = `<td title="${def.blurb}">${def.name}</td><td class="n">x${n}</td><td class="v">${g} g</td><td></td>`;
     const b = document.createElement('button');
     b.textContent = 'Sell';
     b.style.cssText = 'font-size:11px;padding:2px 6px';
-    b.onclick = () => { sellItem(id); };
+    b.onclick = () => sellItems([id]);
     tr.lastElementChild!.appendChild(b);
     sell.appendChild(tr);
   }
-  $<HTMLButtonElement>('sell-all').disabled = !entries.length;
-  $<HTMLButtonElement>('sell-all').textContent = entries.length ? `Sell everything (${satchelValue(save)} gold)` : 'Sell everything';
+  const all = $<HTMLButtonElement>('sell-all');
+  all.disabled = !entries.length;
+  all.textContent = entries.length ? `Sell everything (${total} gold)` : 'Sell everything';
+  all.onclick = () => sellItems(entries.map(([id]) => id));
+
   const ups = $('upgrade-list');
   ups.innerHTML = '';
-  for (const [id, def] of Object.entries(UPGRADES)) {
-    const lvl = save.upgrades[id] ?? 0;
-    const next = def.levels[lvl + 1];
+  $('buy-head').textContent = shop.foods ? 'Menu' : shop.repair ? 'Yard' : 'Gear';
+  $('buy-col').classList.toggle('hidden', !shop.upgrades && !shop.foods && !shop.repair);
+  const row = (title: string, sub: string, label: string, enabled: boolean, onBuy: () => void, tip = '') => {
     const div = document.createElement('div');
     div.className = 'upgrade';
-    div.innerHTML = `<b>${def.name}</b><span class="lvl">${def.levels[lvl].label}${next ? ` → ${next.label}` : ' (best)'}</span>`;
+    div.innerHTML = `<b title="${tip}">${title}</b><span class="lvl">${sub}</span>`;
     const b = document.createElement('button');
-    b.textContent = next ? `Buy ${next.price} g` : 'Owned';
-    b.disabled = !next || save.gold < next.price;
-    b.onclick = () => {
+    b.textContent = label;
+    b.disabled = !enabled;
+    b.onclick = onBuy;
+    div.appendChild(b);
+    ups.appendChild(div);
+  };
+  if (shop.repair) {
+    const dmg = Math.min(save.hullDamage, maxHull());
+    const cost = Math.ceil(dmg * REPAIR_PER_POINT);
+    row('Mend the hull', `Hull ${maxHull() - dmg} / ${maxHull()}`, dmg ? `Repair ${cost} g` : 'Sound', dmg > 0 && save.gold >= cost, () => {
+      save.gold -= cost;
+      save.hullDamage = 0;
+      applyUpgrades();
+      audio.sfx('buy');
+      feed('Hull mended', 'new');
+      persist();
+      renderTrade();
+    });
+  }
+  for (const id of shop.upgrades ?? []) {
+    const def = UPGRADES[id];
+    const lvl = save.upgrades[id] ?? 0;
+    const next = def.levels[lvl + 1];
+    row(def.name, `${def.levels[lvl].label}${next ? ` → ${next.label}` : ' (best)'}`, next ? `Buy ${next.price} g` : 'Owned', !!next && save.gold >= next.price, () => {
       if (!next || save.gold < next.price) return;
       save.gold -= next.price;
       save.upgrades[id] = lvl + 1;
@@ -522,32 +612,45 @@ function renderTrade() {
       feed(`${def.name}: ${next.label}`, 'new');
       persist();
       renderTrade();
-    };
-    div.appendChild(b);
-    ups.appendChild(div);
+    }, def.blurb);
+  }
+  for (const id of shop.foods ?? []) {
+    const f = FOODS[id];
+    const what = [f.heal ? `+${f.heal} health` : '', ...f.buffs.map((b) => `${BUFFS[b].name} ${f.minutes} min`)].filter(Boolean).join(', ');
+    row(f.name, what, `Buy ${f.price} g`, save.gold >= f.price, () => eat(id), f.blurb);
   }
   $('trade-gold').textContent = String(save.gold);
 }
-function sellItem(id: string) {
-  const n = save.items[id] ?? 0;
-  if (!n) return;
-  const g = (ITEMS[id]?.value ?? 0) * n;
-  save.gold += g;
-  delete save.items[id];
-  audio.sfx('coin');
-  persist();
-  renderTrade();
-}
-$('sell-all').onclick = () => {
-  const g = satchelValue(save);
+function sellItems(ids: string[]) {
+  const shop = SHOPS[shopId] ?? SHOPS.marrow;
+  let g = 0;
+  for (const id of ids) {
+    const n = save.items[id] ?? 0;
+    const each = offer(shop, id);
+    if (!n || !each) continue;
+    g += each * n;
+    delete save.items[id];
+  }
   if (!g) return;
   save.gold += g;
-  save.items = {};
   audio.sfx('coin');
   feed(`+${g} gold`, 'gold');
   persist();
   renderTrade();
-};
+}
+function buffActive(id: BuffId) { return (save.buffs[id] ?? 0) > Date.now(); }
+function eat(id: string) {
+  const f = FOODS[id];
+  if (!f || save.gold < f.price) return;
+  save.gold -= f.price;
+  if (f.heal) player.health = Math.min(100, player.health + f.heal);
+  for (const b of f.buffs) save.buffs[b] = Math.max(save.buffs[b] ?? 0, Date.now()) + f.minutes * 60_000;
+  applyUpgrades();
+  audio.sfx('buy');
+  feed(`${f.name}${f.buffs.length ? ': ' + f.buffs.map((b) => BUFFS[b].name).join(', ') : ''}`, 'new');
+  persist();
+  renderTrade();
+}
 $('trade-close').onclick = () => openTrade(false);
 
 /** Black out, then wake aboard your ship. The sea keeps some of what you carried. */
@@ -697,7 +800,17 @@ function frame(now: number) {
       if (input.tap('KeyE')) nearUse.use();
     } else if (player.mode === 'land' && Math.hypot(player.world.x - TRADER.x, player.world.z - TRADER.z) < 3.8 && Math.abs(player.world.y - TRADER.y) < 2.5) {
       player.hint = 'E  trade with Marrow';
-      if (input.tap('KeyE')) openTrade(true);
+      if (input.tap('KeyE')) openTrade(true, 'marrow');
+    } else if (player.mode === 'land') {
+      let best: (typeof townUses)[number] | null = null, bd = 2.6;
+      for (const u of townUses) {
+        const d = Math.hypot(player.world.x - u.spot.pos.x, player.world.z - u.spot.pos.z);
+        if (d < bd && Math.abs(player.world.y - u.spot.pos.y) < 2) { bd = d; best = u; }
+      }
+      if (best) {
+        player.hint = best.label;
+        if (input.tap('KeyE')) { if (best.shop) openTrade(true, best.shop); else openBoard(true); }
+      }
     }
   } else {
     titleCamera(dt);
@@ -711,6 +824,17 @@ function frame(now: number) {
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     marrow.root.rotation.y += dy * Math.min(1, dt * 3);
     marrow.animate(dt, { speed: 0, wave: near && player.world.distanceTo(marrow.root.position) > 5 ? 1 : 0 });
+  }
+  // Townsfolk glance at sailors who come close.
+  for (const { c, spot } of townsfolk) {
+    const d = player.world.distanceTo(spot.pos);
+    if (d > 60) continue;
+    const toYou = Math.atan2(-(player.world.x - spot.pos.x), -(player.world.z - spot.pos.z));
+    const want = (d < 6 ? toYou : spot.facing) + Math.PI;
+    let dy = want - c.root.rotation.y;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    c.root.rotation.y += dy * Math.min(1, dt * 2.5);
+    c.animate(dt, { speed: 0 });
   }
   const inWater = playing && blackoutT <= 0 && (player.mode === 'swim' || player.mode === 'dive');
   creatures.update(dt, t, { pos: player.world, inWater }, camera.position);
@@ -732,6 +856,7 @@ function frame(now: number) {
 
   // World look.
   islands.update(t, dt, look, sunDir);
+  town.update(dt, t, look.lanterns, camera.position);
   const night = sunDir.y < -0.02;
   const lightDir = night ? moonDir : sunDir;
   const focus = playing ? player.world : myShip.group.position;
@@ -801,6 +926,12 @@ function frame(now: number) {
   });
 
   if (playing) {
+    // Safe harbour badge.
+    const haven = safeAt(focus.x, focus.z);
+    const badge = $('safe');
+    badge.textContent = haven ? `${haven} · safe harbour` : '';
+    badge.classList.toggle('on', !!haven);
+
     // Discover islands.
     if (near.dist < 45 && !discovered.has(near.island.name)) {
       discovered.add(near.island.name);
@@ -870,6 +1001,23 @@ const satchelEl = $('satchel');
 const vitalsEl = $('vitals');
 const healthBar = $('health-bar');
 const airBar = $('air-bar');
+const hullBar = $('hull-bar');
+let buffTick = 0, liveBuffs = -1;
+function renderBuffs() {
+  const el = document.getElementById('buffs');
+  if (!el) return;
+  el.innerHTML = '';
+  for (const [id, end] of Object.entries(save.buffs)) {
+    const left = end - Date.now();
+    if (left <= 0) { delete save.buffs[id]; continue; }
+    const def = BUFFS[id as BuffId];
+    if (!def) continue;
+    const sp = document.createElement('span');
+    sp.textContent = `${def.short} ${Math.ceil(left / 60000)}m`;
+    sp.title = `${def.name}: ${def.blurb}`;
+    el.appendChild(sp);
+  }
+}
 const depthEl = $('depth');
 const hurtEl = $('hurt');
 
@@ -905,7 +1053,18 @@ function updateHud(dt: number, dayT: number) {
   goldEl.textContent = String(save.gold);
   satchelEl.textContent = String(itemCount(save));
   const diving = player.mode === 'dive';
-  vitalsEl.classList.toggle('calm', !diving && player.health >= 99.5 && player.oxygen >= player.maxOxygen - 0.1);
+  const hullLeft = 1 - Math.min(save.hullDamage, maxHull()) / maxHull();
+  hullBar.style.width = `${hullLeft * 100}%`;
+  hullBar.parentElement!.classList.toggle('hidden', hullLeft >= 1);
+  vitalsEl.classList.toggle('calm', !diving && hullLeft >= 1 && player.health >= 99.5 && player.oxygen >= player.maxOxygen - 0.1);
+  // Buffs wear off on their own; recompute stats when one does.
+  buffTick -= dt;
+  if (buffTick <= 0) {
+    buffTick = 1;
+    const live = Object.entries(save.buffs).filter(([, end]) => end > Date.now()).length;
+    if (live !== liveBuffs) { liveBuffs = live; applyUpgrades(); }
+    renderBuffs();
+  }
   healthBar.style.width = `${player.health}%`;
   airBar.style.width = `${(player.oxygen / player.maxOxygen) * 100}%`;
   airBar.parentElement!.classList.toggle('low', player.oxygen < player.maxOxygen * 0.25);
@@ -945,7 +1104,7 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
   const syncText: Record<string, string> = { idle: 'progress saved to your account', saving: 'saving...', saved: 'saved', error: 'could not save; will retry', offline: 'offline; will retry' };
   // Whose progress this browser holds, so it never passes from one account to another.
   const OWNER = 'soa.owner';
-  const freshProgress = () => adoptSave({ ...save, gold: 0, items: {}, upgrades: {}, discovered: [], bestiary: {}, looted: {}, updated: 0 });
+  const freshProgress = () => adoptSave({ ...save, gold: 0, items: {}, upgrades: {}, discovered: [], bestiary: {}, looted: {}, buffs: {}, hullDamage: 0, updated: 0 });
   account.onChange = () => {
     if (account.signedIn) localStorage.setItem(OWNER, account.username!.toLowerCase());
     $('set-sail').classList.toggle('locked', needAccount && !account.signedIn);
@@ -997,4 +1156,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, harpoon, account, openTrade, input, camera, marrowPos: TRADER };
+(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town };

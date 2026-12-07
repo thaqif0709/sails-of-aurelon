@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Character } from '../entities/character';
 import { Ship, HELM_POS, HALF_LEN, halfWidth, deckHeight, DECK_Y } from '../entities/ship';
 import { heightAt } from '../world/waves';
-import { terrainHeight } from '../world/islands';
+import { terrainHeight, safeAt } from '../world/islands';
 import { resolve, platformAt, platformNear } from '../world/collide';
 import type { Input } from './input';
 
@@ -51,6 +51,8 @@ export class Player {
   maxDepth = 12;
   depth = 0;
   swimBoost = 1;
+  /** Food buffs speed up healing. */
+  regenMul = 1;
   down = false;
   hurtFlash = 0;
   splash = 0;
@@ -380,7 +382,7 @@ export class Player {
       this.depth = 0;
     }
     this.sinceHurt += dt;
-    if (this.sinceHurt > 4 && !under) this.health = Math.min(100, this.health + dt * 6);
+    if (this.sinceHurt > 4 && !under) this.health = Math.min(100, this.health + dt * 6 * this.regenMul);
     this.splash = Math.max(0, this.splash - dt);
     this.surfaced = Math.max(0, this.surfaced - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2);
@@ -389,7 +391,8 @@ export class Player {
   }
 
   hurt(amount: number, flash = true) {
-    if (this.down) return;
+    // Safe harbours: nothing can hurt you there.
+    if (this.down || safeAt(this.world.x, this.world.z)) return;
     this.health = Math.max(0, this.health - amount);
     this.sinceHurt = 0;
     if (flash) this.hurtFlash = 1;

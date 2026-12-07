@@ -7,7 +7,7 @@ import * as F from './flora';
 import { addCircle, addBoxSolid, addPlatform } from './collide';
 
 export * from '../shared/terrain';
-import { ISLANDS, SEABED, VILLAGE, terrainHeight, islandGrid, type Island } from '../shared/terrain';
+import { ISLANDS, SEABED, VILLAGE, HUB, terrainHeight, islandGrid, type Island } from '../shared/terrain';
 
 for (const i of ISLANDS) calmZones.push({ x: i.x, z: i.z, r: i.r });
 
@@ -513,7 +513,10 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
   const v = new THREE.Vector3();
   const sc = new THREE.Vector3();
   const pick = <T,>(a: T[]) => a[Math.floor(rand() * a.length)];
-  const village = (x: number, z: number) => isl.kind === 'outpost' && Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 24;
+  const village = (x: number, z: number) =>
+    (isl.kind === 'outpost' && Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 24) ||
+    // Tidehaven's plateau is the town (it plants its own trees), and its harbour piers run south.
+    (isl.kind === 'haven' && (Math.hypot(x - isl.x, z - isl.z) < HUB.plateau + 3 || (z > isl.z && Math.abs(x - isl.x) < 50)));
   const place = (key: string, x: number, y: number, z: number, s: number, c?: THREE.Color, sy = s) => {
     if (key.startsWith('palm') || key.startsWith('tree')) addCircle(x, z, 0.45 * s, y - 1, y + 9 * s);
     else if (key === 'rock' || key === 'mossRock') addCircle(x, z, 1.35 * s, y - 1, y + 0.4 + 1.2 * s);
@@ -559,7 +562,7 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
   const cover = Math.floor(area * (rocky ? 0.12 : 0.55));
   for (let t = 0; t < cover; t++) {
     const { x, z, h, slope } = sample(1.0);
-    if (slope > 2.2 || village(x, z) && rand() < 0.7) continue;
+    if (slope > 2.2 || village(x, z) && (isl.kind === 'haven' || rand() < 0.7)) continue;
     if (!grassy(h) && !(rocky && h > 1.5 && slope < 1.2)) continue;
     const n = fbm(x * 0.05, z * 0.05, isl.seed + 3, 2);
     const y = h - 0.05;
