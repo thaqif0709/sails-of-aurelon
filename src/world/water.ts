@@ -41,12 +41,15 @@ export class Water {
       uSunColor: { value: new THREE.Color() },
       uNight: { value: 0 },
       uDay: { value: 1 },
+      uUnderFog: { value: new THREE.Color('#0b4a5a') },
+      uUnderDensity: { value: 0.04 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: WATER_VERT,
       fragmentShader: WATER_FRAG,
       extensions: { derivatives: true } as never,
+      side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
@@ -94,7 +97,8 @@ void main() {
 const WATER_FRAG = /* glsl */ `
 uniform vec3 uDeep, uLit, uShallow, uFoam, uHorizon, uGlow, uZenith, uFogColor, uSunColor;
 uniform vec3 uSunDir, uMoonDir;
-uniform float uFogDensity, uNight, uDay, uTime, uSeaScale;
+uniform float uFogDensity, uNight, uDay, uTime, uSeaScale, uUnderDensity;
+uniform vec3 uUnderFog;
 uniform vec4 uIslands[16];
 varying vec3 vWorld;
 varying float vHeight;
@@ -108,6 +112,21 @@ void main() {
   vec3 toCam = cameraPosition - vWorld;
   float dist = length(toCam);
   vec3 V = toCam / dist;
+
+  if (!gl_FrontFacing) {
+    // Seen from below: a bright, rippling ceiling with a window of sky straight up.
+    vec3 sdn = normalize(uSunDir);
+    float upLook = clamp(-V.y, 0.0, 1.0);
+    vec3 skyTint = mix(uZenith, uHorizon, 0.3) * (0.5 + 0.9 * uDay) + uUnderFog * 0.4;
+    vec3 ceil = mix(uUnderFog * 1.35, skyTint, smoothstep(0.62, 0.9, upLook));
+    float ripple = (N.x * 0.7 + N.z * 0.5) * 0.35;
+    ceil *= 1.0 + ripple;
+    float sunSpot = pow(max(dot(-V, sdn), 0.0), 40.0) * uDay;
+    ceil += uSunColor * sunSpot * 1.4;
+    float uf = 1.0 - exp(-uUnderDensity * uUnderDensity * dist * dist);
+    gl_FragColor = vec4(mix(ceil, uUnderFog, uf), 1.0);
+    return;
+  }
 
   // Calmer, flatter-looking normals far away so the horizon reads as a sheet.
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), smoothstep(120.0, 900.0, dist) * 0.7));

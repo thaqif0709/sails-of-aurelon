@@ -4,6 +4,7 @@ import { calmZones, WAVE_GLSL, waveUniforms, islandUniform, sea } from './waves'
 import type { Look } from './daycycle';
 import { toonMaterial } from '../render/materials';
 import * as F from './flora';
+import { addCircle, addBoxSolid, addPlatform } from './collide';
 
 export type IslandKind = 'outpost' | 'palms' | 'rocky' | 'ruins' | 'atoll' | 'shrine';
 
@@ -35,6 +36,8 @@ export const ISLANDS: Island[] = [
 for (const i of ISLANDS) calmZones.push({ x: i.x, z: i.z, r: i.r });
 
 const SEABED = -30;
+/** Dawnwatch village, on the beach facing the starting waters. */
+export const VILLAGE = { x: 0, z: -153 };
 
 function islandHeight(i: Island, x: number, z: number): number {
   const dx = x - i.x, dz = z - i.z;
@@ -69,13 +72,66 @@ function islandHeight(i: Island, x: number, z: number): number {
   return h * (1 - edge) + Math.max(SEABED, -14) * edge;
 }
 
-/** Terrain height at world (x, z): the tallest island there, or the seabed. */
+/** The open-sea floor: low dunes around 30 m down. */
+export function seabedHeight(x: number, z: number): number {
+  let h = SEABED + (fbm(x * 0.012, z * 0.012, 404, 3) - 0.5) * 9 + Math.sin(x * 0.09 + Math.sin(z * 0.05) * 2) * 0.5;
+  for (const t of TRENCHES) {
+    const d = Math.hypot(x - t.x, z - t.z) / t.r;
+    if (d < 1) { const k = 1 - d * d; h = Math.min(h, h + (t.depth - SEABED) * k * k * (3 - 2 * k)); }
+  }
+  return h;
+}
+
+/** Deep trenches in the open sea, where the oldest wrecks lie. */
+export const TRENCHES = [
+  { name: 'Saltglass Deep', x: 827, z: -555, r: 55, depth: -50 },
+  { name: 'Spire Deep', x: -111, z: -1013, r: 55, depth: -50 },
+];
+
+/**
+ * Each island's terrain is a grid of flat triangles. Heights for walking come from the
+ * very same triangles, so feet meet the ground you see.
+ */
+interface HeightGrid { x0: number; z0: number; step: number; n: number; h: Float32Array }
+const grids = new Map<Island, HeightGrid>();
+
+function islandGrid(i: Island): HeightGrid {
+  let g = grids.get(i);
+  if (g) return g;
+  const ext = i.r * 1.55;
+  const step = Math.max(2.2, i.r / 28);
+  const n = Math.ceil((ext * 2) / step);
+  const h = new Float32Array((n + 1) * (n + 1));
+  const x0 = i.x - ext, z0 = i.z - ext;
+  for (let gx = 0; gx <= n; gx++) for (let gz = 0; gz <= n; gz++) h[gx * (n + 1) + gz] = islandHeight(i, x0 + gx * step, z0 + gz * step);
+  g = { x0, z0, step, n, h };
+  grids.set(i, g);
+  return g;
+}
+
+function gridHeight(g: HeightGrid, x: number, z: number): number {
+  const fx = (x - g.x0) / g.step, fz = (z - g.z0) / g.step;
+  if (fx < 0 || fz < 0 || fx >= g.n || fz >= g.n) return -Infinity;
+  const gx = Math.floor(fx), gz = Math.floor(fz);
+  const u = fx - gx, v = fz - gz;
+  const N = g.n + 1;
+  const h00 = g.h[gx * N + gz], h10 = g.h[(gx + 1) * N + gz], h01 = g.h[gx * N + gz + 1], h11 = g.h[(gx + 1) * N + gz + 1];
+  if ((gx + gz) % 2 === 0) {
+    // Triangles (00, 01, 11) and (00, 11, 10), split on the 00-11 diagonal.
+    return v >= u ? h00 + (h11 - h01) * u + (h01 - h00) * v : h00 + (h10 - h00) * u + (h11 - h10) * v;
+  }
+  // Triangles (00, 01, 10) and (10, 01, 11), split on the 01-10 diagonal.
+  return u + v <= 1 ? h00 + (h10 - h00) * u + (h01 - h00) * v : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
+}
+
+/** Ground height at world (x, z), exactly as drawn: the island mesh there, or the seabed. */
 export function terrainHeight(x: number, z: number): number {
-  let h = SEABED;
+  let h = seabedHeight(x, z);
   for (const i of ISLANDS) {
     const dx = x - i.x, dz = z - i.z;
-    if (dx * dx + dz * dz > i.r * i.r * 3) continue;
-    h = Math.max(h, islandHeight(i, x, z));
+    const ext = i.r * 1.55;
+    if (Math.abs(dx) > ext || Math.abs(dz) > ext) continue;
+    h = Math.max(h, gridHeight(islandGrid(i), x, z));
   }
   return h;
 }
@@ -116,22 +172,16 @@ function terrainColor(i: Island, h: number, slope: number, x: number, z: number)
 }
 
 function buildTerrain(i: Island): THREE.BufferGeometry {
-  const ext = i.r * 1.55;
-  const step = Math.max(2.2, i.r / 28);
-  const n = Math.ceil((ext * 2) / step);
+  const grid = islandGrid(i);
+  const { n, step } = grid;
   const pos: number[] = [];
   const col: number[] = [];
-  const hAt = (gx: number, gz: number) => islandHeight(i, i.x - ext + gx * step, i.z - ext + gz * step);
-  const heights: number[][] = [];
-  for (let gx = 0; gx <= n; gx++) {
-    heights[gx] = [];
-    for (let gz = 0; gz <= n; gz++) heights[gx][gz] = hAt(gx, gz);
-  }
-  const v = (gx: number, gz: number) => [i.x - ext + gx * step, heights[gx][gz], i.z - ext + gz * step];
+  const v = (gx: number, gz: number) => [grid.x0 + gx * step, grid.h[gx * (n + 1) + gz], grid.z0 + gz * step];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   const nrm = new THREE.Vector3();
   const tri = (p: number[], q: number[], r: number[]) => {
-    if (p[1] < -9 && q[1] < -9 && r[1] < -9) return;
+    // Faces lying on the open seabed are drawn by the seabed instead.
+    if (p[1] <= SEABED + 0.01 && q[1] <= SEABED + 0.01 && r[1] <= SEABED + 0.01) return;
     a.fromArray(p); b.fromArray(q); c.fromArray(r);
     nrm.subVectors(c, b).cross(a.clone().sub(b)).normalize();
     const h = (p[1] + q[1] + r[1]) / 3;
@@ -307,9 +357,9 @@ interface Beam { pivot: THREE.Group; mat: THREE.MeshBasicMaterial }
 
 function buildOutpost(isl: Island, group: THREE.Group, mat: THREE.Material, glows: { mesh: THREE.Mesh; base: number; mat: THREE.MeshBasicMaterial }[], beams: Beam[], lights: THREE.PointLight[]) {
   // Village on the south shore, facing the starting waters.
-  const vx = isl.x, vz = isl.z + 30;
+  const vx = VILLAGE.x, vz = VILLAGE.z;
   const huts = [
-    [-14, 0, 0.3, '#b65a3c'], [0, -8, -0.2, '#3c6ab6'], [13, 2, 0.5, '#d8a23a'], [-4, 12, 0.1, '#5a9a6a'],
+    [-14, 0, 0.3, '#b65a3c'], [0, -8, -0.2, '#3c6ab6'], [13, 2, 0.5, '#d8a23a'], [-6, 6, 0.1, '#5a9a6a'],
   ] as const;
   for (const [ox, oz, ry, roof] of huts) {
     const x = vx + ox, z = vz + oz;
@@ -326,26 +376,36 @@ function buildOutpost(isl: Island, group: THREE.Group, mat: THREE.Material, glow
     hut.add(r);
     addBox(hut, mat, 1.4, 2.4, 0.2, 0, 1.2, 2.55, '#5a3a22');
     group.add(hut);
+    addBoxSolid(x, z, 6, 5, ry, y - 1, y + 7);
     addLantern(group, glows, x + Math.cos(ry) * 2.5, y + 3, z + 3.2, 0.35);
   }
-  // Dock reaching south into the sea.
+  // Dock reaching south from the beach into the sea.
   const dockX = vx + 2;
-  for (let k = 0; k < 14; k++) {
-    const z = vz + 18 + k * 3;
+  let dockZ0 = vz;
+  while (terrainHeight(dockX, dockZ0) > 1.2 && dockZ0 < vz + 40) dockZ0 += 0.5;
+  const DOCK_N = 18;
+  for (let k = 0; k < DOCK_N; k++) {
+    const z = dockZ0 + k * 3;
     addBox(group, mat, 4, 0.35, 3.1, dockX, 1.6, z, k % 2 ? '#8a6a48' : '#7a5c3c');
     if (k % 3 === 0) {
       addBox(group, mat, 0.5, 8, 0.5, dockX - 2, -2.2, z, '#5a4430');
       addBox(group, mat, 0.5, 8, 0.5, dockX + 2, -2.2, z, '#5a4430');
     }
   }
-  addLantern(group, glows, dockX - 2, 3.6, vz + 18 + 13 * 3, 0.45);
-  addBox(group, mat, 0.3, 2.2, 0.3, dockX - 2, 2.4, vz + 18 + 13 * 3, '#5a4430');
+  const dockEnd = dockZ0 + (DOCK_N - 1) * 3;
+  addLantern(group, glows, dockX - 2, 3.6, dockEnd, 0.45);
+  {
+    const z0 = dockZ0 - 1.55, z1 = dockEnd + 1.55;
+    addPlatform(dockX, (z0 + z1) / 2, 4, z1 - z0, 0, 1.775);
+  }
+  addBox(group, mat, 0.3, 2.2, 0.3, dockX - 2, 2.4, dockEnd, '#5a4430');
 
   // Lighthouse on the island's crown, its beam sweeping the night.
   const lx = isl.x - 18, lz = isl.z - 10;
   const ly = terrainHeight(lx, lz);
   const tower = new THREE.Group();
   tower.position.set(lx, ly - 1, lz);
+  addCircle(lx, lz, 3.7, ly - 2, ly + 25);
   for (let s = 0; s < 6; s++) {
     const g = colorize(new THREE.CylinderGeometry(3.2 - s * 0.32, 3.5 - s * 0.32, 3.2, 8), s % 2 ? '#c84a3a' : '#f2ece0');
     const m = new THREE.Mesh(g, mat);
@@ -404,6 +464,7 @@ function buildRuins(isl: Island, group: THREE.Group, mat: THREE.Material, glows:
     m.position.set(cx + ox, cy + r * 0.45, cz + oz);
     m.rotation.set(tx, ty, 0.2);
     group.add(m);
+    solidAlongCurve(m, (k) => new THREE.Vector3(Math.cos(k * Math.PI * 2) * r, Math.sin(k * Math.PI * 2) * r, 0), 1.7, 72);
   }
   // Broken columns.
   const rand = rng(isl.seed);
@@ -416,16 +477,19 @@ function buildRuins(isl: Island, group: THREE.Group, mat: THREE.Material, glows:
     col.position.set(x, y + h / 2 - 0.5, z);
     col.rotation.set((rand() - 0.5) * 0.3, 0, (rand() - 0.5) * 0.3);
     group.add(col);
+    addCircle(x, z, 1.4, y - 1, y + h);
   }
   // A fallen tower lying sideways.
   const tower = new THREE.Mesh(colorize(new THREE.CylinderGeometry(4, 4.6, 34, 8), stone), mat);
   tower.position.set(cx - 34, cy + 2, cz - 22);
   tower.rotation.set(0.15, 0.6, Math.PI / 2 - 0.25);
   group.add(tower);
+  solidAlongCurve(tower, (k) => new THREE.Vector3(0, -17 + 34 * k, 0), 4.6, 12);
   const dome = new THREE.Mesh(colorize(new THREE.SphereGeometry(5, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), gold), mat);
   dome.position.set(cx - 50, cy + 6, cz - 30);
   dome.rotation.z = Math.PI / 2 + 0.3;
   group.add(dome);
+  addCircle(cx - 50, cz - 30, 5, cy - 2, cy + 12);
 
   // The shard: a floating relic crystal.
   const crystalMat = glowMaterial('#8ff6e6');
@@ -456,11 +520,14 @@ function buildShrine(isl: Island, group: THREE.Group, mat: THREE.Material, glows
     const x = cx + Math.cos(a) * 14, z = cz + Math.sin(a) * 14;
     const y = terrainHeight(x, z);
     addBox(group, mat, 0.9, 4, 0.9, x, y + 1.8, z, '#a89a86');
+    addCircle(x, z, 0.65, y - 1, y + 4);
     addLantern(group, glows, x, y + 4.4, z, 0.55);
   }
   const y = terrainHeight(cx, cz);
   addBox(group, mat, 5, 1, 5, cx, y + 0.3, cz, '#b8aa94');
   addBox(group, mat, 3, 1, 3, cx, y + 1.3, cz, '#c8baa4');
+  addPlatform(cx, cz, 5, 5, 0, y + 0.8);
+  addPlatform(cx, cz, 3, 3, 0, y + 1.8);
   addLantern(group, glows, cx, y + 3.2, cz, 0.9);
 }
 
@@ -581,8 +648,10 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
   const v = new THREE.Vector3();
   const sc = new THREE.Vector3();
   const pick = <T,>(a: T[]) => a[Math.floor(rand() * a.length)];
-  const village = (x: number, z: number) => isl.kind === 'outpost' && Math.hypot(x - isl.x, z - (isl.z + 30)) < 26;
+  const village = (x: number, z: number) => isl.kind === 'outpost' && Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 24;
   const place = (key: string, x: number, y: number, z: number, s: number, c?: THREE.Color, sy = s) => {
+    if (key.startsWith('palm') || key.startsWith('tree')) addCircle(x, z, 0.45 * s, y - 1, y + 9 * s);
+    else if (key === 'rock' || key === 'mossRock') addCircle(x, z, 1.35 * s, y - 1, y + 0.4 + 1.2 * s);
     q.setFromAxisAngle(up, rand() * Math.PI * 2);
     m4.compose(v.set(x, y, z), q, sc.set(s, sy, s));
     put(key, m4, c);
@@ -650,5 +719,15 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
     else if (roll < 0.88 && !rocky) place('starfish', x, h, z, 0.9 + rand() * 0.5);
     else if (roll < 0.94) place('driftwood', x, h, z, 0.7 + rand() * 0.6);
     else place('rock', x, h - 0.4, z, 0.5 + rand() * 0.4, pick(ROCK_TINTS));
+  }
+}
+
+/** Colliders along a mesh's local curve (ring tubes, fallen towers), where it meets the ground. */
+function solidAlongCurve(mesh: THREE.Mesh, at: (k: number) => THREE.Vector3, r: number, steps: number) {
+  mesh.updateMatrixWorld(true);
+  for (let s = 0; s <= steps; s++) {
+    const p = at(s / steps).applyMatrix4(mesh.matrixWorld);
+    const g = terrainHeight(p.x, p.z);
+    if (p.y - r < g + 2.5) addCircle(p.x, p.z, r, p.y - r, p.y + r);
   }
 }

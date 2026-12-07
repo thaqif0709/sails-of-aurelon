@@ -7,6 +7,8 @@ export class Input {
   wheel = 0;
   rightHeld = false;
   leftPressed = false;
+  /** A left click while the mouse is already captured: an attack, not a capture. */
+  firePressed = false;
   locked = false;
   enabled = false;
   private dragging = false;
@@ -26,6 +28,7 @@ export class Input {
       if (e.button === 2) this.rightHeld = true;
       if (e.button === 0) {
         this.leftPressed = true;
+        if (this.locked) this.firePressed = true;
         if (!this.locked && el.requestPointerLock) {
           const p = el.requestPointerLock() as unknown as Promise<void> | undefined;
           p?.catch?.(() => { this.dragging = true; });
@@ -65,6 +68,7 @@ export class Input {
     this.mouseDY = 0;
     this.wheel = 0;
     this.leftPressed = false;
+    this.firePressed = false;
   }
 
   release() {

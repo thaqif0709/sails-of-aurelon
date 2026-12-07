@@ -3,9 +3,10 @@ import { Character } from '../entities/character';
 import { Ship, HELM_POS, HALF_LEN, halfWidth, deckHeight, DECK_Y } from '../entities/ship';
 import { heightAt } from '../world/waves';
 import { terrainHeight } from '../world/islands';
+import { resolve, platformAt, platformNear } from '../world/collide';
 import type { Input } from './input';
 
-export type Mode = 'deck' | 'helm' | 'swim' | 'land' | 'air';
+export type Mode = 'deck' | 'helm' | 'swim' | 'dive' | 'land' | 'air';
 
 export interface ShipRef { id: number; ship: Ship; mine: boolean }
 
@@ -43,6 +44,19 @@ export class Player {
   hint = '';
   zoom = false;
   private bobT = 0;
+  // Diving and vitals.
+  health = 100;
+  oxygen = 30;
+  maxOxygen = 30;
+  maxDepth = 12;
+  depth = 0;
+  swimBoost = 1;
+  down = false;
+  hurtFlash = 0;
+  splash = 0;
+  surfaced = 0;
+  private sinceHurt = 99;
+  private diveVel = new THREE.Vector3();
   /** Smoothed camera focus height, so faceted ground and waves don't jolt the view. */
   private focusY: number | null = null;
   private camFloor = -Infinity;
@@ -227,17 +241,23 @@ export class Player {
     this.board(ref, x, z);
   }
 
+  /** Standing height at (x, z) for a body near height y: ground, or a platform it can step onto. */
+  private groundAt(x: number, z: number, y: number, step = 0.9): number {
+    return Math.max(terrainHeight(x, z), platformAt(x, z, y, step));
+  }
+
   private updateWorld(dt: number, input: Input, fwd: number, strafe: number, sprint: boolean, time: number, ships: ShipRef[]) {
     const p = this.world;
     const water = heightAt(p.x, p.z, time);
-    const ground = terrainHeight(p.x, p.z);
     const mv = this.moveVector(fwd, strafe);
+    const down = input.held('KeyC') || input.held('ControlLeft') || input.held('ControlRight');
 
     if (this.mode === 'air') {
       this.vel.y -= GRAVITY * dt;
       p.addScaledVector(this.vel, dt);
+      resolve(p, p.y);
       this.speed = 0;
-      const g = terrainHeight(p.x, p.z);
+      const g = this.groundAt(p.x, p.z, p.y, 0.3);
       // Landing on a ship deck.
       if (this.vel.y < 0) {
         for (const r of ships) {
@@ -249,7 +269,11 @@ export class Player {
         }
       }
       if (p.y <= g && g > water - 0.6) { p.y = g; this.mode = 'land'; }
-      else if (p.y < water - 0.4) { this.mode = 'swim'; this.vel.set(0, 0, 0); }
+      else if (p.y < water - 0.4) {
+        this.mode = 'swim';
+        this.vel.set(0, 0, 0);
+        this.splash = 1;
+      }
       return;
     }
 
@@ -258,16 +282,65 @@ export class Player {
       this.speed = mv.length() * spd;
       p.x += mv.x * spd * dt;
       p.z += mv.y * spd * dt;
+      resolve(p, p.y);
       p.y = heightAt(p.x, p.z, time) - 1.15;
       if (mv.lengthSq() > 0.01) this.yaw = Math.atan2(-mv.x, -mv.y);
       if (this.firstPerson) this.yaw = this.camYaw;
       const g = terrainHeight(p.x, p.z);
-      if (g > heightAt(p.x, p.z, time) - 1.0) { this.mode = 'land'; p.y = g; }
+      if (g > heightAt(p.x, p.z, time) - 1.0) { this.mode = 'land'; p.y = g; return; }
+      // Dive.
+      if (down && g < p.y - 1.5) { this.mode = 'dive'; p.y -= 0.6; return; }
+      // Climb out onto a dock.
+      const plat = platformNear(p.x, p.z, 0.9);
+      if (plat && plat.top - water < 2.8) {
+        this.hint = 'Space  climb up';
+        if (input.tap('Space')) {
+          const c = Math.cos(plat.rot), sn = Math.sin(plat.rot);
+          const dx = p.x - plat.x, dz = p.z - plat.z;
+          const lx = THREE.MathUtils.clamp(dx * c - dz * sn, -plat.hw + 0.3, plat.hw - 0.3);
+          const lz = THREE.MathUtils.clamp(dx * sn + dz * c, -plat.hd + 0.3, plat.hd - 0.3);
+          p.set(plat.x + lx * c + lz * sn, plat.top, plat.z - lx * sn + lz * c);
+          this.mode = 'land';
+          return;
+        }
+      }
       const near = this.findShipNear(ships, 3.2);
       if (near) {
         this.hint = near.mine ? 'E  climb aboard your ship' : 'E  climb aboard';
         if (input.tap('KeyE')) this.boardFromWorld(near);
-      } else this.hint = 'Swimming · Shift to swim faster';
+      } else if (!this.hint) this.hint = 'C / Ctrl  dive · Shift  swim faster';
+      return;
+    }
+
+    if (this.mode === 'dive') {
+      const spd = (sprint ? 5.2 : 3.4) * this.swimBoost;
+      // Swim where you look: W follows the camera's pitch as well as its heading.
+      const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
+      const yaw = this.camYaw;
+      const f = new THREE.Vector3(-Math.sin(yaw) * cp, sp, -Math.cos(yaw) * cp);
+      const r = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const v = f.multiplyScalar(fwd).add(r.multiplyScalar(strafe));
+      const rise = (input.held('Space') ? 1 : 0) - (down ? 1 : 0);
+      v.y += rise;
+      if (v.lengthSq() > 1) v.normalize();
+      this.diveVel.lerp(v.multiplyScalar(spd), Math.min(1, dt * 4));
+      // Gentle buoyancy when idle.
+      if (v.lengthSq() < 0.01) this.diveVel.y += 0.25 * dt;
+      p.addScaledVector(this.diveVel, dt);
+      resolve(p, p.y, 0.45, 1.2);
+      this.speed = this.diveVel.length();
+      if (Math.hypot(this.diveVel.x, this.diveVel.z) > 0.3) this.yaw = Math.atan2(-this.diveVel.x, -this.diveVel.z);
+      if (this.firstPerson) this.yaw = this.camYaw;
+      const g = terrainHeight(p.x, p.z);
+      if (p.y < g + 0.35) { p.y = g + 0.35; this.diveVel.y = Math.max(0, this.diveVel.y); }
+      if (p.y > water - 1.0) {
+        if (this.diveVel.y > -0.2) { this.mode = 'swim'; this.surfaced = 1; this.diveVel.set(0, 0, 0); }
+        else p.y = water - 1.0;
+      }
+      this.depth = Math.max(0, water - p.y);
+      this.hint = this.depth > this.maxDepth
+        ? 'Too deep! The pressure is crushing you. Swim up.'
+        : this.oxygen < 6 ? 'Out of breath! Swim up (Space).' : '';
       return;
     }
 
@@ -276,12 +349,16 @@ export class Player {
     this.speed = mv.length() * spd;
     const nx = p.x + mv.x * spd * dt;
     const nz = p.z + mv.y * spd * dt;
-    const ng = terrainHeight(nx, nz);
-    if (ng - ground < 1.1 * spd * dt + 0.35) { p.x = nx; p.z = nz; }
+    const here = this.groundAt(p.x, p.z, p.y);
+    const ng = this.groundAt(nx, nz, p.y);
+    if (ng - here < 1.1 * spd * dt + 0.35) { p.x = nx; p.z = nz; }
+    resolve(p, p.y);
     if (mv.lengthSq() > 0.01) this.yaw = Math.atan2(-mv.x, -mv.y);
     if (this.firstPerson) this.yaw = this.camYaw;
-    const g = terrainHeight(p.x, p.z);
+    const g = this.groundAt(p.x, p.z, p.y);
     if (input.tap('Space')) { this.mode = 'air'; this.vel.set(mv.x * spd, 7, mv.y * spd); p.y = g + 0.05; return; }
+    // Step down gently, fall off ledges (like the dock's end).
+    if (p.y - g > 0.8) { this.mode = 'air'; this.vel.set(mv.x * spd, 0, mv.y * spd); return; }
     p.y = g;
     if (g < water - 1.1) { this.mode = 'swim'; return; }
     const near = this.findShipNear(ships, 3.5);
@@ -289,7 +366,42 @@ export class Player {
       this.hint = 'E  board the ship';
       if (input.tap('KeyE')) this.boardFromWorld(near);
     }
-    void ground;
+  }
+
+  /** Breath, pressure and health. Returns true on the frame the player blacks out. */
+  updateVitals(dt: number): boolean {
+    const under = this.mode === 'dive';
+    if (under) {
+      this.oxygen = Math.max(0, this.oxygen - dt);
+      if (this.oxygen <= 0) this.hurt(9 * dt, false);
+      if (this.depth > this.maxDepth) this.hurt((6 + (this.depth - this.maxDepth) * 2) * dt, false);
+    } else {
+      this.oxygen = Math.min(this.maxOxygen, this.oxygen + dt * this.maxOxygen / 2.5);
+      this.depth = 0;
+    }
+    this.sinceHurt += dt;
+    if (this.sinceHurt > 4 && !under) this.health = Math.min(100, this.health + dt * 6);
+    this.splash = Math.max(0, this.splash - dt);
+    this.surfaced = Math.max(0, this.surfaced - dt);
+    this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2);
+    if (this.health <= 0 && !this.down) { this.down = true; return true; }
+    return false;
+  }
+
+  hurt(amount: number, flash = true) {
+    if (this.down) return;
+    this.health = Math.max(0, this.health - amount);
+    this.sinceHurt = 0;
+    if (flash) this.hurtFlash = 1;
+  }
+
+  /** Wake on your own ship after blacking out. */
+  revive(ref: ShipRef) {
+    this.down = false;
+    this.health = 100;
+    this.oxygen = this.maxOxygen;
+    this.diveVel.set(0, 0, 0);
+    this.board(ref, 0.6, 1.5);
   }
 
   private pose(dt: number, time: number) {
@@ -300,7 +412,7 @@ export class Player {
     c.animate(dt, {
       speed: this.speed,
       airborne: this.mode === 'air' || this.jumpY > 0.05,
-      swimming: this.mode === 'swim',
+      swimming: this.mode === 'swim' || this.mode === 'dive',
       steering: this.mode === 'helm' ? this.ship!.ship.state.rudder : undefined,
     });
     c.setVisible(!(this.firstPerson || this.zoom));
@@ -344,11 +456,17 @@ export class Player {
     const pos = target.clone().add(off);
     const water = heightAt(pos.x, pos.z, time) + 0.6;
     const ground = terrainHeight(pos.x, pos.z) + 0.8;
-    // Smooth the floor under the camera too; terrain facets would otherwise pop it up and down.
-    const floor = Math.max(water, ground);
-    if (!isFinite(this.camFloor) || Math.abs(floor - this.camFloor) > 10) this.camFloor = floor;
-    this.camFloor += (floor - this.camFloor) * Math.min(1, dt * (floor > this.camFloor ? 8 : 3));
-    pos.y = Math.max(pos.y, this.camFloor);
+    if (this.mode === 'dive') {
+      // Under the sea: stay below the surface and above the seabed.
+      pos.y = THREE.MathUtils.clamp(pos.y, ground, water - 0.9 - 0.6);
+      this.camFloor = -Infinity;
+    } else {
+      // Smooth the floor under the camera too; terrain facets would otherwise pop it up and down.
+      const floor = Math.max(water, ground);
+      if (!isFinite(this.camFloor) || Math.abs(floor - this.camFloor) > 10) this.camFloor = floor;
+      this.camFloor += (floor - this.camFloor) * Math.min(1, dt * (floor > this.camFloor ? 8 : 3));
+      pos.y = Math.max(pos.y, this.camFloor);
+    }
     cam.position.lerp(pos, Math.min(1, dt * 12));
     if (cam.position.distanceTo(pos) > 20) cam.position.copy(pos);
     cam.rotation.order = 'YXZ';

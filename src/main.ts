@@ -4,7 +4,7 @@ import { PixelPipeline } from './render/pixel';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { floraUniforms } from './world/flora';
-import { buildIslands, ISLANDS, nearestIsland, terrainHeight } from './world/islands';
+import { buildIslands, ISLANDS, VILLAGE, nearestIsland, terrainHeight } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
 import { Ship, DECK_Y } from './entities/ship';
@@ -13,7 +13,15 @@ import { Input } from './player/input';
 import { SeaLink, type SailorState, type SailorInfo } from './net/net';
 import { RemoteSailor } from './net/remote';
 import { SeaAudio } from './audio/audio';
-import { loadProfile, saveProfile, buildCustomizer } from './ui/title';
+import { loadProfile, buildCustomizer } from './ui/title';
+import { Underwater, type WreckSite } from './world/underwater';
+import { Creatures } from './entities/creatures';
+import { Character } from './entities/character';
+import { Harpoon } from './player/harpoon';
+import { ITEMS, UPGRADES, loadLocal, saveLocal, normalize, upgradeValue, itemCount, satchelValue, type SaveData } from './game/save';
+import { addBoxSolid, addCircle } from './world/collide';
+import { toonMaterial } from './render/materials';
+import { Account } from './net/account';
 
 // ───────────────────────── setup ─────────────────────────
 
@@ -55,7 +63,10 @@ scene.add(hemi);
 
 // ───────────────────────── profile & local sailor ─────────────────────────
 
-const profile = loadProfile();
+const defaults = loadProfile();
+const save: SaveData = loadLocal(defaults);
+// The save doubles as the profile: name, sea, look and ship.
+const profile = save;
 const myShip = new Ship(profile.ship, true);
 scene.add(myShip.group, myShip.wakeObject);
 const player = new Player(profile.look);
@@ -177,7 +188,7 @@ const seaInput = $<HTMLInputElement>('sea-code');
 nameInput.value = profile.name;
 seaInput.value = params.get('sea') || profile.sea;
 let lastCustomize = -1e9;
-const customizer = buildCustomizer($('custom'), profile, () => { applyProfile(); saveProfile(profile); lastCustomize = performance.now(); });
+const customizer = buildCustomizer($('custom'), profile, () => { applyProfile(); persist(); lastCustomize = performance.now(); });
 $('randomize').onclick = () => customizer.randomize();
 $('set-sail').onclick = () => setSail();
 nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') setSail(); });
@@ -185,7 +196,7 @@ nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') setSail();
 function setSail() {
   profile.name = nameInput.value.trim() || 'Sailor';
   profile.sea = seaInput.value.trim().toUpperCase();
-  saveProfile(profile);
+  persist();
   audio.start();
   titleEl.classList.add('hidden');
   hud.classList.remove('hidden');
@@ -203,8 +214,8 @@ function setSail() {
 }
 
 // Discovered islands: a first collection.
-const discovered = new Set<string>(JSON.parse(localStorage.getItem('soa.discovered') || '[]'));
-function saveDiscovered() { localStorage.setItem('soa.discovered', JSON.stringify([...discovered])); }
+const discovered = new Set<string>(save.discovered);
+function saveDiscovered() { save.discovered = [...discovered]; persist(); }
 
 let toastTimer = 0;
 function toast(big: string, small: string, ms = 4000) {
@@ -229,18 +240,40 @@ function openMenu(open: boolean) {
     li.className = 'none';
     li.textContent = left ? `${left} more island${left > 1 ? 's' : ''} to find` : 'Every island found!';
     list.appendChild(li);
+    const best = $('bestiary');
+    best.innerHTML = '';
+    const ALL = ['Reef darter', 'Silverscale', 'Sunfin', 'Shellback crab', 'Fangfin'];
+    for (const name of ALL) {
+      const n = save.bestiary[name];
+      const b = document.createElement('li');
+      b.textContent = n ? `${name} · caught ${n}` : '???';
+      if (!n) b.className = 'none';
+      best.appendChild(b);
+    }
+    const sat = $('satchel-list');
+    sat.innerHTML = '';
+    const items = Object.entries(save.items).filter(([, n]) => n > 0);
+    for (const [id, n] of items) { const e = document.createElement('li'); e.textContent = `${ITEMS[id].name} x${n}`; sat.appendChild(e); }
+    const g = document.createElement('li');
+    g.className = 'none';
+    g.textContent = `${save.gold} gold in your purse${items.length ? ` · satchel worth ${satchelValue(save)} at Marrow's stall in Dawnwatch` : ''}`;
+    sat.appendChild(g);
   }
 }
 $('menu-close').onclick = () => openMenu(false);
 window.addEventListener('keydown', (e) => {
   if (!playing) return;
+  if (!tradeEl.classList.contains('hidden')) {
+    if (e.code === 'Escape' || e.code === 'Tab' || e.code === 'KeyE') { e.preventDefault(); openTrade(false); }
+    return;
+  }
   if (e.code === 'Tab') { e.preventDefault(); openMenu(menuEl.classList.contains('hidden')); }
   if (e.code === 'Escape') openMenu(menuEl.classList.contains('hidden'));
 });
 // Esc while the pointer is locked only unlocks it (the browser eats the key), so treat
 // losing the lock during play as a request for the menu, the way most games pause.
 document.addEventListener('pointerlockchange', () => {
-  if (playing && !document.pointerLockElement && menuEl.classList.contains('hidden')) openMenu(true);
+  if (playing && !document.pointerLockElement && menuEl.classList.contains('hidden') && tradeEl.classList.contains('hidden') && blackoutT <= 0) openMenu(true);
 });
 const resButtons = [...document.querySelectorAll<HTMLButtonElement>('#res-seg button')];
 function setRes(h: number) {
@@ -277,9 +310,244 @@ function onResize() {
 window.addEventListener('resize', onResize);
 setRes(resHeight);
 
+
+// ───────────────────────── saving & accounts ─────────────────────────
+
+const account = new Account();
+function persist() {
+  saveLocal(save);
+  account.queue(save);
+}
+/** Take on a save from the server, keeping the same objects the game already points at. */
+function adoptSave(raw: SaveData) {
+  const n = normalize(raw, defaults);
+  Object.assign(save.look, n.look);
+  Object.assign(save.ship, n.ship);
+  const { look: _l, ship: _s, ...rest } = n;
+  void _l; void _s;
+  Object.assign(save, rest);
+  discovered.clear();
+  for (const d of save.discovered) discovered.add(d);
+  nameInput.value = save.name;
+  if (!params.get('sea')) seaInput.value = save.sea;
+  customizer.refresh();
+  applyProfile();
+  applyUpgrades();
+  saveLocal(save);
+}
+
+// ───────────────────────── the deep, the hunt, the trade ─────────────────────────
+
+const feedEl = $('feed');
+function feed(text: string, cls = '') {
+  const d = document.createElement('div');
+  d.textContent = text;
+  if (cls) d.className = cls;
+  feedEl.appendChild(d);
+  while (feedEl.children.length > 6) feedEl.firstChild?.remove();
+  window.setTimeout(() => d.remove(), 4500);
+}
+function addItem(id: string, n = 1) {
+  save.items[id] = (save.items[id] ?? 0) + n;
+  feed(`+${n} ${ITEMS[id]?.name ?? id}`);
+}
+function logBestiary(name: string) {
+  const first = !save.bestiary[name];
+  save.bestiary[name] = (save.bestiary[name] ?? 0) + 1;
+  if (first) { feed(`New in the bestiary: ${name}`, 'new'); }
+}
+
+const underwater = new Underwater({
+  pearl() { addItem('pearl'); audio.sfx('pearl'); persist(); },
+  chest(site: WreckSite) {
+    const gold = Math.floor((site.tier === 1 ? 40 : site.tier === 2 ? 100 : 190) * (0.8 + Math.random() * 0.5));
+    save.gold += gold;
+    feed(`+${gold} gold`, 'gold');
+    addItem('trinket', site.tier === 3 ? 1 : site.tier);
+    if (site.tier === 3) addItem('relicShard');
+    save.looted[site.name] = Date.now();
+    audio.sfx('chest');
+    toast(site.name, 'Treasure recovered', 3500);
+    persist();
+  },
+}, save.looted);
+scene.add(underwater.group);
+
+const creatures = new Creatures(underwater.sharkHomes, underwater.reefSpots);
+scene.add(creatures.group);
+creatures.onTell = (p) => { if (p.distanceTo(camera.position) < 40) audio.sfx('tell'); };
+creatures.onBite = () => { audio.sfx('bite'); };
+
+const harpoon = new Harpoon();
+scene.add(harpoon.root);
+harpoon.onThrow = () => audio.sfx('throw');
+harpoon.onStrike = (killed) => audio.sfx(killed ? 'kill' : 'strike');
+harpoon.onCatch = (c) => {
+  for (const id of c.items) addItem(id);
+  logBestiary(c.bestiary);
+  audio.sfx('catch');
+  persist();
+};
+
+function applyUpgrades() {
+  player.maxOxygen = upgradeValue(save, 'lungs');
+  player.oxygen = Math.min(player.oxygen, player.maxOxygen);
+  player.maxDepth = upgradeValue(save, 'suit');
+  player.swimBoost = upgradeValue(save, 'fins');
+  harpoon.damage = upgradeValue(save, 'harpoon');
+  harpoon.range = upgradeValue(save, 'line');
+}
+applyUpgrades();
+player.oxygen = player.maxOxygen;
+
+// Marrow the trader keeps a stall in Dawnwatch village, by the dock.
+// Marrow's stall stands on dry sand near the dock's foot.
+const TRADER = new THREE.Vector3(9, 0, VILLAGE.z + 6);
+{
+  // First spot south of the village that is low enough, with dry sand in front of the counter.
+  const fx = Math.sin(0.35) * 2.6, fz = Math.cos(0.35) * 2.6;
+  for (let z = VILLAGE.z + 6; z < VILLAGE.z + 30; z += 0.5) {
+    if (terrainHeight(TRADER.x, z) <= 2.6 && terrainHeight(TRADER.x + fx, z + fz) >= 0.8) { TRADER.z = z; break; }
+  }
+  TRADER.y = terrainHeight(TRADER.x, TRADER.z);
+  const stall = new THREE.Group();
+  stall.position.copy(TRADER);
+  stall.rotation.y = 0.35;
+  const wood = toonMaterial({ color: '#8a6a44' });
+  const dark = toonMaterial({ color: '#5a4430' });
+  const cloth = toonMaterial({ color: '#c84a3a' });
+  const cloth2 = toonMaterial({ color: '#f2ece0' });
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    b.position.set(x, y, z);
+    b.castShadow = true;
+    stall.add(b);
+    return b;
+  };
+  box(4.4, 1.1, 1.2, 0, 0.55, 1.2, wood);
+  box(4.6, 0.12, 1.4, 0, 1.15, 1.2, dark);
+  for (const x of [-2.1, 2.1]) for (const z of [0.6, -1.2]) box(0.16, 3.2, 0.16, x, 1.6, z, dark);
+  for (let k = 0; k < 6; k++) box(0.75, 0.08, 2.4, -1.9 + k * 0.76, 3.25 + (k % 2) * 0.04, -0.2, k % 2 ? cloth : cloth2).rotation.x = -0.25;
+  // Wares: a fish on a hook, a crate, barrels, a sign.
+  box(0.8, 0.6, 0.6, 1.4, 1.5, 1.2, toonMaterial({ color: '#7a5c3c' }));
+  const fish = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), toonMaterial({ color: '#3fb6ff' }));
+  fish.scale.set(0.4, 0.5, 1.1);
+  fish.position.set(-1.6, 2.4, 1.0);
+  stall.add(fish);
+  for (const [x, z] of [[-3, 1.4], [-3.2, 0.3]]) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 8), wood);
+    b.position.set(x, 0.55, z);
+    stall.add(b);
+  }
+  const sign = box(1.6, 0.6, 0.08, 0, 3.9, 0.9, cloth2);
+  sign.rotation.x = -0.1;
+  scene.add(stall);
+  addBoxSolid(TRADER.x + Math.sin(0.35) * 1.2, TRADER.z + Math.cos(0.35) * 1.2, 4.6, 1.4, 0.35, TRADER.y - 1, TRADER.y + 1.2);
+  addCircle(TRADER.x - 3, TRADER.z + 1, 0.6, TRADER.y - 1, TRADER.y + 1.2);
+}
+const marrow = new Character({ skin: 3, hair: 5, beard: 1, coat: 3, pants: 6, sash: 0, hat: 1, hatColor: 0 });
+marrow.root.position.set(TRADER.x, TRADER.y, TRADER.z);
+marrow.root.rotation.y = 0.35 + Math.PI;
+scene.add(marrow.root);
+addCircle(TRADER.x, TRADER.z, 0.5, TRADER.y - 1, TRADER.y + 2);
+
+const tradeEl = $('trade');
+function openTrade(open: boolean) {
+  tradeEl.classList.toggle('hidden', !open);
+  input.enabled = !open && playing;
+  if (open) { input.release(); renderTrade(); }
+}
+function renderTrade() {
+  const sell = $('sell-list');
+  sell.innerHTML = '';
+  const entries = Object.entries(save.items).filter(([, n]) => n > 0);
+  if (!entries.length) sell.innerHTML = '<tr><td class="empty">Your satchel is empty. Hunt, dive, and come back.</td></tr>';
+  for (const [id, n] of entries) {
+    const def = ITEMS[id];
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td title="${def.blurb}">${def.name}</td><td class="n">x${n}</td><td class="v">${def.value * n} g</td><td></td>`;
+    const b = document.createElement('button');
+    b.textContent = 'Sell';
+    b.style.cssText = 'font-size:11px;padding:2px 6px';
+    b.onclick = () => { sellItem(id); };
+    tr.lastElementChild!.appendChild(b);
+    sell.appendChild(tr);
+  }
+  $<HTMLButtonElement>('sell-all').disabled = !entries.length;
+  $<HTMLButtonElement>('sell-all').textContent = entries.length ? `Sell everything (${satchelValue(save)} gold)` : 'Sell everything';
+  const ups = $('upgrade-list');
+  ups.innerHTML = '';
+  for (const [id, def] of Object.entries(UPGRADES)) {
+    const lvl = save.upgrades[id] ?? 0;
+    const next = def.levels[lvl + 1];
+    const div = document.createElement('div');
+    div.className = 'upgrade';
+    div.innerHTML = `<b>${def.name}</b><span class="lvl">${def.levels[lvl].label}${next ? ` → ${next.label}` : ' (best)'}</span>`;
+    const b = document.createElement('button');
+    b.textContent = next ? `Buy ${next.price} g` : 'Owned';
+    b.disabled = !next || save.gold < next.price;
+    b.onclick = () => {
+      if (!next || save.gold < next.price) return;
+      save.gold -= next.price;
+      save.upgrades[id] = lvl + 1;
+      applyUpgrades();
+      audio.sfx('buy');
+      feed(`${def.name}: ${next.label}`, 'new');
+      persist();
+      renderTrade();
+    };
+    div.appendChild(b);
+    ups.appendChild(div);
+  }
+  $('trade-gold').textContent = String(save.gold);
+}
+function sellItem(id: string) {
+  const n = save.items[id] ?? 0;
+  if (!n) return;
+  const g = (ITEMS[id]?.value ?? 0) * n;
+  save.gold += g;
+  delete save.items[id];
+  audio.sfx('coin');
+  persist();
+  renderTrade();
+}
+$('sell-all').onclick = () => {
+  const g = satchelValue(save);
+  if (!g) return;
+  save.gold += g;
+  save.items = {};
+  audio.sfx('coin');
+  feed(`+${g} gold`, 'gold');
+  persist();
+  renderTrade();
+};
+$('trade-close').onclick = () => openTrade(false);
+
+/** Black out, then wake aboard your ship. The sea keeps some of what you carried. */
+let blackoutT = 0;
+function blackOut() {
+  blackoutT = 3;
+  $('blackout').classList.add('on');
+  input.release();
+  input.enabled = false;
+}
+function wakeUp() {
+  $('blackout').classList.remove('on');
+  let lost = 0;
+  for (const [id, n] of Object.entries(save.items)) {
+    const l = Math.floor(n * 0.3 + Math.random() * 0.7);
+    if (l > 0) { save.items[id] = n - l; lost += l; if (!save.items[id]) delete save.items[id]; }
+  }
+  player.revive(myRef);
+  input.enabled = playing;
+  toast('You come to on deck', lost ? `The sea kept ${lost} thing${lost > 1 ? 's' : ''} from your satchel` : 'Coughing up seawater', 4500);
+  persist();
+}
+
 // ───────────────────────── loop ─────────────────────────
 
 const sunDir = new THREE.Vector3();
+const underColor = new THREE.Color();
 const moonDir = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const shipRefs = (): ShipRef[] => {
@@ -360,16 +628,64 @@ function frame(now: number) {
       c.root.rotation.set(0, r.pYaw, 0);
     }
     r.wave = Math.max(0, r.wave - dt);
-    c.animate(dt, { speed: r.pSpeed, swimming: r.pMode === 'swim', airborne: r.pMode === 'air', steering: r.pMode === 'helm' ? r.ship.state.rudder : undefined, wave: r.wave });
+    c.animate(dt, { speed: r.pSpeed, swimming: r.pMode === 'swim' || r.pMode === 'dive', airborne: r.pMode === 'air', steering: r.pMode === 'helm' ? r.ship.state.rudder : undefined, wave: r.wave });
   }
 
   if (playing) {
-    player.update(dt, input, t, shipRefs(), camera);
+    const wasMode = player.mode;
+    if (blackoutT <= 0) player.update(dt, input, t, shipRefs(), camera);
     waveTimer = Math.max(0, waveTimer - dt);
     if (waveTimer > 0) player.character.animate(0, { speed: 0, wave: waveTimer });
+    // Splash, dive and surface sounds on mode changes.
+    if (wasMode !== player.mode) {
+      if (player.mode === 'swim' && wasMode === 'air') audio.sfx('splash');
+      if (player.mode === 'dive') audio.sfx('dive');
+      if (player.mode === 'swim' && wasMode === 'dive') audio.sfx(player.oxygen < player.maxOxygen * 0.3 ? 'gasp' : 'surface');
+    }
+    if (player.mode === 'dive' && Math.random() < dt * 0.6) audio.sfx('bubble');
+    const prevHealth = player.health;
+    if (player.updateVitals(dt)) blackOut();
+    if (player.health < prevHealth - 5) audio.sfx('hurt');
+    if (blackoutT > 0) { blackoutT -= dt; if (blackoutT <= 0) wakeUp(); }
+
+    // The harpoon: thrown toward the crosshair.
+    const hand = player.world.clone().add(new THREE.Vector3(0, player.mode === 'dive' ? 0.5 : 1.3, 0));
+    if (input.firePressed && harpoon.ready && player.mode !== 'helm' && blackoutT <= 0) {
+      camera.getWorldDirection(tmp);
+      const aim = camera.position.clone().addScaledVector(tmp, harpoon.range + 6);
+      const from = player.firstPerson ? camera.position.clone().addScaledVector(tmp, 0.6) : hand.clone();
+      harpoon.fire(from, aim.sub(from), t);
+    }
+    harpoon.update(dt, t, hand, creatures.targets);
+
+    // Things to use nearby: clams, chests, the trader.
+    let nearUse: (typeof underwater.interactables)[number] | null = null;
+    let bestD = Infinity;
+    for (const it of underwater.interactables) {
+      const d = it.pos.distanceTo(player.world);
+      if (d < it.reach && d < bestD && it.ready()) { bestD = d; nearUse = it; }
+    }
+    if (nearUse) {
+      player.hint = nearUse.label();
+      if (input.tap('KeyE')) nearUse.use();
+    } else if (player.mode === 'land' && Math.hypot(player.world.x - TRADER.x, player.world.z - TRADER.z) < 3.8 && Math.abs(player.world.y - TRADER.y) < 2.5) {
+      player.hint = 'E  trade with Marrow';
+      if (input.tap('KeyE')) openTrade(true);
+    }
   } else {
     titleCamera(dt);
   }
+  // Marrow watches the dock and looks up when you come near.
+  {
+    const toYou = Math.atan2(-(player.world.x - marrow.root.position.x), -(player.world.z - marrow.root.position.z));
+    const near = player.world.distanceTo(marrow.root.position) < 10;
+    const want = near ? toYou + Math.PI : 0.35 + Math.PI;
+    let dy = want - marrow.root.rotation.y;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    marrow.root.rotation.y += dy * Math.min(1, dt * 3);
+    marrow.animate(dt, { speed: 0, wave: near && player.world.distanceTo(marrow.root.position) > 5 ? 1 : 0 });
+  }
+  creatures.update(dt, t, { pos: player.world, inWater: playing && (player.mode === 'swim' || player.mode === 'dive'), hurt: (n) => player.hurt(n) }, camera.position);
 
   // Network: send our state 10 times a second.
   sendAcc += dt;
@@ -407,6 +723,24 @@ function frame(now: number) {
   sky.update(look, sunDir, moonDir, t, camera.position, { aurora, clouds, haze: 0 });
   water.update(look, t, sunDir, moonDir, camera.position);
 
+  // Under the sea: everything sinks into a blue-green haze that darkens with depth.
+  const camWater = heightAt(camera.position.x, camera.position.z, t);
+  const under = camera.position.y < camWater;
+  const camDepth = Math.max(0, camWater - camera.position.y);
+  const dayLight = THREE.MathUtils.clamp(sunDir.y * 3 + 0.35, 0.12, 1);
+  underColor.copy(look.waterLit).lerp(look.waterDeep, 0.55).multiplyScalar(dayLight * Math.exp(-camDepth * 0.035) * 0.95);
+  underColor.r = Math.max(underColor.r, 0.004); underColor.g = Math.max(underColor.g, 0.02); underColor.b = Math.max(underColor.b, 0.04);
+  water.uniforms.uUnderFog.value.copy(underColor);
+  water.uniforms.uUnderDensity.value = 0.03 + camDepth * 0.0006;
+  sky.mesh.visible = !under;
+  if (under) {
+    fog.color.copy(underColor);
+    fog.density = 0.034 + camDepth * 0.0008;
+    renderer.setClearColor(underColor);
+    sunLight.intensity *= Math.exp(-camDepth * 0.05);
+  }
+  underwater.update(dt, t, camera.position, under, look, sunDir);
+
   // Post-processing uniforms.
   const u = pipeline.uniforms;
   tmp.copy(camera.position).addScaledVector(sunDir, 1000).project(camera);
@@ -419,8 +753,8 @@ function frame(now: number) {
   u.uBloom.value = 0.35 + look.bloom * 0.45;
   u.uLift.value.copy(look.ambientSky);
   u.uTime.value = t;
-  const camWater = heightAt(camera.position.x, camera.position.z, t);
-  u.uUnderwater.value = camera.position.y < camWater ? 1 : 0;
+  u.uUnderwater.value = under ? 1 : 0;
+  u.uSunVisible.value *= under ? 0 : 1;
 
   // Audio.
   const near = nearestIsland(focus.x, focus.z);
@@ -431,7 +765,7 @@ function frame(now: number) {
     wind: wind.strength,
     speed: Math.abs(myShip.state.speed),
     crew: 1 + [...remotes.values()].filter((r) => r.hasState && Math.hypot(r.ship.state.x - focus.x, r.ship.state.z - focus.z) < 120).length,
-    underwater: camera.position.y < camWater,
+    underwater: under,
     onShip: !!player.ship && (player.mode === 'deck' || player.mode === 'helm'),
     nearLand: THREE.MathUtils.clamp(1 - near.dist / 120, 0, 1),
     time: t,
@@ -502,6 +836,13 @@ const sailBar = $('sail-bar');
 const rudderMark = $('rudder-mark');
 const speedEl = $('speed');
 let lastHint = '';
+const goldEl = $('gold');
+const satchelEl = $('satchel');
+const vitalsEl = $('vitals');
+const healthBar = $('health-bar');
+const airBar = $('air-bar');
+const depthEl = $('depth');
+const hurtEl = $('hurt');
 
 function updateHud(dt: number, dayT: number) {
   idleTimer += dt;
@@ -531,6 +872,19 @@ function updateHud(dt: number, dayT: number) {
     rudderMark.style.left = `calc(${50 - myShip.state.rudder * 48}% - 2px)`;
     speedEl.textContent = `${Math.max(0, myShip.state.speed * 1.4).toFixed(1)} knots`;
   }
+  // Purse, breath, health, depth.
+  goldEl.textContent = String(save.gold);
+  satchelEl.textContent = String(itemCount(save));
+  const diving = player.mode === 'dive';
+  vitalsEl.classList.toggle('calm', !diving && player.health >= 99.5 && player.oxygen >= player.maxOxygen - 0.1);
+  healthBar.style.width = `${player.health}%`;
+  airBar.style.width = `${(player.oxygen / player.maxOxygen) * 100}%`;
+  airBar.parentElement!.classList.toggle('low', player.oxygen < player.maxOxygen * 0.25);
+  depthEl.textContent = diving ? `Depth ${player.depth.toFixed(0)} m · safe to ${player.maxDepth} m` : '';
+  depthEl.classList.toggle('danger', diving && player.depth > player.maxDepth);
+  hurtEl.style.opacity = String(Math.max(player.hurtFlash, player.health < 30 ? 0.35 + 0.15 * Math.sin(performance.now() / 200) : 0, diving && player.depth > player.maxDepth ? 0.4 : 0));
+  hud.classList.toggle('aim', player.mode !== 'helm' && !photo);
+  hud.classList.toggle('loading', !harpoon.ready);
   if (player.hint !== lastHint) {
     hintEl.textContent = player.hint;
     lastHint = player.hint;
@@ -554,8 +908,48 @@ function updateLabels() {
 }
 
 $('status-line').textContent = 'Best with headphones. Sail together: share a sea code.';
+
+// Accounts on the title card.
+{
+  const out = $('acct-out'), inn = $('acct-in'), msg = $('acct-msg');
+  const user = $<HTMLInputElement>('acct-user'), pass = $<HTMLInputElement>('acct-pass');
+  const syncText: Record<string, string> = { idle: 'progress saved to your account', saving: 'saving...', saved: 'saved', error: 'could not save; will retry', offline: 'offline; will retry' };
+  account.onChange = () => {
+    out.classList.toggle('hidden', account.signedIn);
+    inn.classList.toggle('hidden', !account.signedIn);
+    $('acct-name').textContent = account.username ?? '';
+    $('acct-sync').textContent = syncText[account.status];
+  };
+  const go = async (create: boolean) => {
+    msg.textContent = '';
+    const u = user.value.trim(), p = pass.value;
+    if (!u || !p) { msg.textContent = 'Enter a username and password.'; return; }
+    try {
+      const remote = await account.login(u, p, create);
+      pass.value = '';
+      if (remote && remote.updated) {
+        adoptSave(remote);
+        msg.textContent = `Welcome back, ${account.username}.`;
+      } else {
+        // A new account takes the voyage so far in this browser.
+        if (!nameInput.value.trim()) nameInput.value = account.username ?? '';
+        account.queue(save, 0);
+        msg.textContent = create ? 'Account made. Your progress will be kept.' : 'Signed in.';
+      }
+    } catch (e) {
+      msg.textContent = (e as Error).message;
+    }
+  };
+  $('acct-login').onclick = () => void go(false);
+  $('acct-register').onclick = () => void go(true);
+  pass.addEventListener('keydown', (e) => { if (e.key === 'Enter') void go(false); });
+  $('acct-logout').onclick = async () => { await account.logout(); msg.textContent = 'Logged out. This browser keeps its own copy.'; };
+  account.onChange();
+  void account.resume().then((remote) => { if (remote && remote.updated) adoptSave(remote); });
+  window.addEventListener('pagehide', () => { if (account.signedIn) { account.queue(save, 0); void account.flush(); } });
+}
 onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y };
+(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, harpoon, account, openTrade, input, camera, marrowPos: TRADER };

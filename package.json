@@ -23,6 +23,7 @@
   "dependencies": {
     "@fontsource/pixelify-sans": "^5.3.1",
     "@fontsource/silkscreen": "^5.3.1",
+    "pg": "^8.23.1",
     "three": "^0.187.0",
     "ws": "^8.23.1"
   },

@@ -589,4 +589,72 @@ export class SeaAudio {
     void this.ctx?.close();
     this.ctx = null;
   }
+
+  // ───────────── sound effects ─────────────
+
+  private burst(t: number, dur: number, type: BiquadFilterType, f0: number, f1: number, q: number, v: number, send = 0.2) {
+    const ctx = this.ctx!;
+    const src = this.noiseSource();
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    src.connect(f).connect(g).connect(this.ambBus);
+    const sg = ctx.createGain();
+    sg.gain.value = send;
+    g.connect(sg).connect(this.reverbSend);
+    src.start(t);
+    src.stop(t + dur + 0.05);
+  }
+
+  private tone(t: number, f0: number, f1: number, dur: number, type: OscillatorType, v: number, send = 0.3) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    o.connect(g).connect(this.ambBus);
+    const sg = ctx.createGain();
+    sg.gain.value = send;
+    g.connect(sg).connect(this.reverbSend);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** One-shot sounds for play. */
+  sfx(name: 'splash' | 'dive' | 'surface' | 'throw' | 'strike' | 'kill' | 'catch' | 'bite' | 'tell' | 'coin' | 'chest' | 'pearl' | 'hurt' | 'gasp' | 'buy' | 'bubble') {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime + 0.01;
+    const r = 0.9 + Math.random() * 0.2;
+    switch (name) {
+      case 'splash': this.burst(t, 0.7, 'bandpass', 1800 * r, 300, 0.8, 0.5); this.burst(t + 0.05, 0.4, 'highpass', 3000, 6000, 0.5, 0.15); break;
+      case 'dive': this.burst(t, 0.5, 'lowpass', 2400, 200, 1, 0.4); this.tone(t, 300, 120, 0.4, 'sine', 0.08); break;
+      case 'surface': this.burst(t, 0.45, 'bandpass', 900, 2600, 1, 0.35); this.tone(t + 0.1, 220 * r, 330 * r, 0.35, 'triangle', 0.08); break;
+      case 'throw': this.burst(t, 0.25, 'bandpass', 900 * r, 2400, 2, 0.25, 0.05); break;
+      case 'strike': this.tone(t, 160 * r, 60, 0.18, 'square', 0.12, 0.1); this.burst(t, 0.12, 'bandpass', 1200, 500, 3, 0.25, 0.05); break;
+      case 'kill': this.tone(t, 523, 523, 0.25, 'triangle', 0.12); this.tone(t + 0.09, 784, 784, 0.35, 'triangle', 0.1); break;
+      case 'catch': this.glass(1046 * r, t, 0.05); this.tone(t, 660, 990, 0.18, 'sine', 0.08); break;
+      case 'pearl': this.glass(1318, t, 0.06); this.glass(1760, t + 0.12, 0.05); break;
+      case 'chest':
+        this.burst(t, 0.6, 'lowpass', 600, 150, 2, 0.3);
+        [523, 659, 784, 1046].forEach((f, k) => this.glass(f, t + 0.25 + k * 0.09, 0.05));
+        break;
+      case 'coin': [1318, 1568].forEach((f, k) => this.tone(t + k * 0.06, f, f, 0.22, 'square', 0.035, 0.1)); break;
+      case 'buy': [392, 523, 659, 784].forEach((f, k) => this.tone(t + k * 0.07, f, f, 0.3, 'triangle', 0.08)); break;
+      case 'bite': this.burst(t, 0.25, 'lowpass', 1400, 120, 4, 0.6, 0.05); this.tone(t, 110, 50, 0.3, 'sawtooth', 0.15, 0.05); break;
+      case 'tell': this.tone(t, 70, 55, 0.9, 'sawtooth', 0.12, 0.4); this.burst(t, 0.8, 'bandpass', 300, 900, 6, 0.12, 0.4); break;
+      case 'hurt': this.tone(t, 220, 90, 0.25, 'square', 0.08, 0.05); break;
+      case 'gasp': this.burst(t, 0.5, 'bandpass', 1400, 600, 1.5, 0.25, 0.1); break;
+      case 'bubble': this.tone(t, 400 * r * 1.5, 900 * r * 1.5, 0.09, 'sine', 0.05, 0.4); break;
+    }
+  }
 }

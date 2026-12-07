@@ -2,7 +2,7 @@
 
 A low-poly, pixel-filtered open-sea pirate adventure for the browser. Sail a shared sea, land on islands, and meet other players who are in the same sea code.
 
-This is the **first playable** build: sailing, swimming, landing on islands, a full day/night cycle, adaptive music, character and ship customization, and online multiplayer by sea code.
+Sail, swim and walk the islands; dive to reefs and sunken wrecks; hunt fish, crabs and the Fangfin shark with a harpoon; sell your catch to Marrow in Dawnwatch and buy better gear. Sign in to keep your progress on the server. A full day/night cycle, adaptive music, character and ship customization, and online multiplayer by sea code.
 
 ## Run it locally
 
@@ -36,6 +36,23 @@ Any host that runs a long-lived Node process with WebSockets works (Render, Rail
 
 The server reads `PORT` from the environment. On the free plan the service sleeps when idle, so the first visit can take up to a minute to wake it.
 
+### Accounts and saved progress
+
+Accounts and saves are kept in one of two places:
+
+- **Postgres**, when `DATABASE_URL` is set. Any Postgres works (Render Postgres, Neon, Supabase). The tables are created on first start.
+- **A JSON file**, otherwise, at `DATA_DIR/accounts.json` (default `./data`).
+
+**On Render's free plan the disk is wiped on every deploy and restart, so use Postgres there,** or accounts vanish. Create a database (Render: New → Postgres, or a free Neon project), copy its connection string, and add it to the web service as the `DATABASE_URL` environment variable. The file store is fine on a VPS or a host with a persistent disk.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | unset | Postgres connection string. When set, it is used instead of the file. |
+| `DATA_DIR` | `./data` | Folder for the file store. |
+| `TRUST_PROXY` | `1` | How many proxies sit in front of the server, used to find the real client address for the login rate limit. Use `0` if the server faces the internet directly. |
+
+Passwords are hashed with scrypt, and only hashes of session tokens are stored. Logins are limited to 20 tries per 10 minutes per address. Without an account, progress is still kept in the browser.
+
 ## Play
 
 On the title card, pick a name, tweak your captain and ship, and enter a **sea code**. Friends who type the same code share your sea, its weather and its time of day. Leave the code empty to join the public sea.
@@ -43,9 +60,11 @@ On the title card, pick a name, tweak your captain and ship, and enter a **sea c
 | Key | Action |
 | --- | --- |
 | WASD | Walk or swim. At the helm: W/S raise and lower the sail, A/D steer |
-| E | Take or leave the helm, board a ship from the water |
+| E | Take or leave the helm, board a ship from the water, open a chest, pry a clam, trade with Marrow |
 | Space | Jump. Jump past the rail to go overboard |
-| Shift | Run |
+| Shift | Run, swim faster |
+| C or Ctrl | Dive from the surface, swim down underwater |
+| Left click | Throw the harpoon (when the pointer is locked) |
 | Mouse | Look (click the game to lock the pointer) |
 | Wheel | Camera distance |
 | F | First or third person |
@@ -53,10 +72,17 @@ On the title card, pick a name, tweak your captain and ship, and enter a **sea c
 | G | Wave |
 | P | Photo mode (hides the HUD) |
 | M | Mute |
-| Tab | Help, settings (pixel size, volume), discovered islands |
+| Esc or Tab | Controls, settings (pixel size, volume), discovered islands, bestiary, satchel |
 | Hold T | Fast-forward time (for watching sunsets) |
 
 With the sail furled, the ship rows slowly, which helps get off a beach.
+
+### Diving, hunting and trading
+
+- **Diving:** press C in the water to dive. Underwater, W swims where you look and Space rises. Watch the air bar, and the depth gauge: below your suit's safe depth the pressure hurts. If you black out, you wake on your ship having dropped part of your satchel.
+- **Where to dive:** reefs ring the islands. Six wrecks lie on the seabed, from shallow ones near Dawnwatch to two galleons at the bottom of the Saltglass Deep and the Spire Deep. Their chests hold gold, trinkets and sky-glass, and refill after a while. Clams give pearls.
+- **Hunting:** fish school around the reefs, Shellback crabs scuttle on beaches, and Fangfin sharks patrol deeper water. A Fangfin shudders and its eyes glow red just before it lunges, so that is your moment to get clear or strike. It takes several hits, and it fights harder when wounded.
+- **Marrow's stall** stands in Dawnwatch village, by the dock. Sell your catch there, and buy a bigger air bladder, a pressure suit, a barbed harpoon, a longer line and swim fins.
 
 ### URL options (for testing)
 
@@ -74,10 +100,13 @@ Open two browser windows with the same sea code. The HUD shows "2 sailors in thi
 - **Day cycle:** a 48-minute day driven by a keyframed colour table in `src/world/daycycle.ts`. Sunrise and sunset are slowed down on purpose.
 - **Sea:** Gerstner waves, computed identically in GLSL and on the CPU (`src/world/waves.ts`), so ships float on the waves you see.
 - **Audio:** everything is generated live with the Web Audio API (`src/audio/audio.ts`). There are no audio files.
-- **Server:** `server/index.js` serves `dist/`, keeps a clock per sea, and relays player and ship states at 10 Hz.
+- **Server:** `server/index.js` serves `dist/`, keeps a clock per sea, and relays player and ship states at 10 Hz. `server/accounts.js` handles accounts and saves under `/api`, and `server/store.js` stores them.
+- **Ground and collisions:** walking height comes from the same height grid as the island meshes, so feet meet the visible ground. Huts, trees, rocks, ruins and the stall are solid, and the dock and altars are platforms you can stand on (`src/world/collide.ts`).
 
 ## Known limits of this build
 
 - The server only relays state and doesn't check it. Each client simulates its own ship.
 - Only a ship's owner can steer it. Other players can ride on its deck.
-- Diving, hunting, relics, upgrades and the myth islands' quests are not built yet. Those are the next phases in the design doc.
+- Creatures, chests and clams are simulated on each client, so every player sees their own.
+- The server trusts the save a signed-in client sends.
+- The myth islands' quests are not built yet.

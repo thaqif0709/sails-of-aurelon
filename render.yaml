@@ -9,3 +9,7 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Accounts need a database that survives restarts: paste a Postgres connection
+      # string here in the dashboard (Render Postgres, Neon, Supabase...).
+      - key: DATABASE_URL
+        sync: false

@@ -80,5 +80,6 @@ export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: (
       refreshers.forEach((f) => f());
       onChange();
     },
+    refresh() { refreshers.forEach((f) => f()); },
   };
 }
