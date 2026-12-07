@@ -43,6 +43,8 @@ export class Player {
   speed = 0;
   hint = '';
   zoom = false;
+  /** 0..1: how far the third-person camera has moved over the right shoulder. */
+  private shoulder = 1;
   private bobT = 0;
   // Diving and vitals.
   health = 100;
@@ -451,6 +453,13 @@ export class Player {
     const target = helm && this.ship
       ? new THREE.Vector3(this.ship.ship.state.x, this.ship.ship.y + 5.5, this.ship.ship.state.z)
       : this.world.clone().add(new THREE.Vector3(0, 1.5, 0));
+    // Over the shoulder: look past the sailor's right shoulder, so the crosshair in the
+    // middle of the screen sits beside them rather than on top of them (as most
+    // third-person games do). Eased in and out; the helm keeps the centred ship view.
+    this.shoulder += ((helm ? 0 : 1) - this.shoulder) * Math.min(1, dt * 4);
+    const side = 1.0 * this.shoulder * Math.min(1, dist / 6);
+    target.x += Math.cos(yaw) * side;
+    target.z -= Math.sin(yaw) * side;
     // Ease the focus height: horizontal follow stays tight, vertical follows softly.
     if (this.focusY === null || Math.abs(target.y - this.focusY) > 8) this.focusY = target.y;
     this.focusY += (target.y - this.focusY) * Math.min(1, dt * 5);
