@@ -8,12 +8,13 @@ import * as THREE from 'three';
 import { glowMaterial, glowSprite, lightPool } from '../glow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../../render/materials';
+import { surfaceMaterial } from '../../../render/surfaces';
 import type { HubKit, HubPiece } from '../types';
 
 // ───────────────────────── shared materials ─────────────────────────
 
 /** Everything lit: one vertex-coloured toon material for the whole kit. */
-const MAT = toonMaterial({ vertexColors: true });
+const MAT = surfaceMaterial();
 /** Lit, tinted per instance: water drops, ripples, smoke and steam puffs. */
 const MAT_INST = toonMaterial({ emissive: '#30383c' });
 /** Glowing bits (lantern glass, coals, gold stars, sky-glass): dimmer by day. */

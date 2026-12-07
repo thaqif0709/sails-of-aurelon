@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { glowMaterial, glowSprite } from '../glow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { toonMaterial } from '../../../render/materials';
+import { surfaceMaterial } from '../../../render/surfaces';
 import { DECK_Y, QUARTER_Y, QUARTER_Z, HALF_LEN, halfWidth, deckHeight } from '../../../entities/ship';
 import type { HubKit, HubPiece } from '../types';
 
@@ -697,8 +697,8 @@ function build(): HubPiece {
   st.cyl(0.08, 0.08, 0.08, 5, BRASS, ridgeX, RIDGE_Y + 2.22, pennZ);
 
   // ───────────────────────── materials and static meshes ─────────────────────────
-  const matStatic = toonMaterial({ vertexColors: true });
-  const matShell = toonMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const matStatic = surfaceMaterial();
+  const matShell = surfaceMaterial({ side: THREE.DoubleSide });
   const matGlow = new THREE.MeshBasicMaterial({ color: GLOW });
   const matHalo = glowMaterial('#ffb766');
   const matFlame = new THREE.MeshBasicMaterial({ color: '#ff9a3a' });

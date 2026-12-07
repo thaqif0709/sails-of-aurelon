@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../../render/materials';
+import { surfaceMaterial } from '../../../render/surfaces';
 import { paint } from '../../../entities/creatures';
 import { glowMaterial, glowSprite, lightPool } from '../glow';
 import type { HubKit, HubPiece } from '../types';
@@ -729,7 +730,7 @@ function buildTavern(): HubPiece {
   // ───────────────────────── assemble ─────────────────────────
   const group = new THREE.Group();
   group.name = 'tavern';
-  const matMain = toonMaterial({ vertexColors: true });
+  const matMain = surfaceMaterial();
   const matGlass = new THREE.MeshBasicMaterial({ vertexColors: true });
   const matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
   const matFire = new THREE.MeshBasicMaterial({ vertexColors: true });

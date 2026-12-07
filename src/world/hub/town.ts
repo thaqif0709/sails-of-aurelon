@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tagSurfaces } from '../../render/surfaces';
 import { toonMaterial } from '../../render/materials';
 import { HUB, HAVEN_LOTS, HAVEN_PATHS, HAVEN_QUAY, HAVEN_PIERS, plazaRadius, havenPaved, havenLotDist } from '../../shared/terrain';
 import { addBoxSolid, addCircle, addPlatform } from '../collide';
@@ -121,6 +122,7 @@ export function buildTown(): Town {
 
   group.add(buildPaving(Y));
   group.add(buildPiers());
+  tagSurfaces(group);
 
   return {
     group,
