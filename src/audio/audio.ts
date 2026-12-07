@@ -97,6 +97,8 @@ export class SeaAudio {
   private onShip = true;
   volume = 0.8;
   private voiceReady = false;
+  /** Recorded murmurs: one voice each, cut into phrases, loaded after the first click. */
+  private murmurBufs: { m?: AudioBuffer; f?: AudioBuffer } = {};
 
   /** Must be called from a user gesture. */
   start() {
@@ -104,6 +106,10 @@ export class SeaAudio {
     const ctx = new AudioContext();
     this.ctx = ctx;
     const url = URL.createObjectURL(new Blob([VOICE_WORKLET], { type: 'text/javascript' }));
+    for (const k of ['m', 'f'] as const) {
+      fetch(`${import.meta.env.BASE_URL}audio/murmur-${k}.mp3`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))
+        .then((buf) => { this.murmurBufs[k] = buf; }).catch(() => { /* the synthesised voice stands in */ });
+    }
     ctx.audioWorklet?.addModule(url).then(() => { this.voiceReady = true; }).catch(() => { /* no murmurs, then */ });
     this.master = ctx.createGain();
     this.master.gain.value = this.volume;
@@ -700,7 +706,11 @@ export class SeaAudio {
    */
   murmur(voice: { pitch: number; formant: number; pace: number }, pan: number, level: number, muffle: number): number {
     const ctx = this.ctx;
-    if (!ctx || this.muted || level < 0.01 || !this.voiceReady) return 1;
+    if (!ctx || this.muted || level < 0.01) return 1;
+    const high = voice.pitch > 160;
+    const buf = this.murmurBufs[high ? 'f' : 'm'];
+    if (buf) return this.murmurRecorded(buf, high, voice, pan, level, muffle);
+    if (!this.voiceReady) return 1;
     const segs = planPhrase(voice);
     const node = new AudioWorkletNode(ctx, 'murmur-voice', {
       numberOfInputs: 0, outputChannelCount: [1],
@@ -725,6 +735,44 @@ export class SeaAudio {
     out.connect(send).connect(this.reverbSend);
     const dur = segs.reduce((a, s) => a + s.dur, 0);
     window.setTimeout(() => { node.disconnect(); out.disconnect(); send.disconnect(); }, (dur + 0.6) * 1000);
+    return dur;
+  }
+
+  /**
+   * A phrase from the recorded murmurs: nonsense syllables spoken by a real voice. Each
+   * townsperson plays them a little higher or lower, quicker or slower, so one recording
+   * sounds like many people; sometimes only a piece of a phrase, like a half-heard remark.
+   */
+  private murmurRecorded(buf: AudioBuffer, high: boolean, voice: { pitch: number; pace: number }, pan: number, level: number, muffle: number): number {
+    const ctx = this.ctx!;
+    const spans = MURMUR_SPANS[high ? 'f' : 'm'];
+    const [s0, d0] = spans[Math.floor(Math.random() * spans.length)];
+    let start = s0, len = d0;
+    if (Math.random() < 0.3 && d0 > 1.4) { const cut = 0.6 + Math.random() * (d0 - 1.2); start = s0 + Math.random() * (d0 - cut); len = cut; }
+    const base = high ? 215 : 118;
+    const rate = Math.max(0.84, Math.min(1.18, Math.pow(voice.pitch / base, 0.55) * (0.94 + voice.pace * 0.06)));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 4200 - muffle * 3200;
+    lp.Q.value = 0.4;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    const out = ctx.createGain();
+    const dur = len / rate;
+    const t = ctx.currentTime + 0.02, g = level * 0.6;
+    out.gain.setValueAtTime(0, t);
+    out.gain.linearRampToValueAtTime(g, t + 0.04);
+    out.gain.setValueAtTime(g, t + Math.max(0.05, dur - 0.08));
+    out.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(lp).connect(panner).connect(out).connect(this.ambBus);
+    const send = ctx.createGain();
+    send.gain.value = 0.12;
+    out.connect(send).connect(this.reverbSend);
+    src.start(t, start, len + 0.02);
+    src.onended = () => { src.disconnect(); out.disconnect(); send.disconnect(); };
     return dur;
   }
 
@@ -755,3 +803,6 @@ export class SeaAudio {
     }
   }
 }
+
+/** Where each phrase lies in the murmur recordings: [start, length] in seconds. */
+const MURMUR_SPANS: Record<'m' | 'f', [number, number][]> = {m: [[0.06, 1.89], [2.23, 2.08], [4.65, 2.48], [7.5, 1.62], [9.32, 2.17], [11.68, 1.78], [13.86, 0.96], [15.17, 1.96], [17.33, 1.93], [19.47, 2.31], [22.01, 1.34], [23.55, 1.87], [25.71, 2.85], [28.9, 1.95], [31.14, 1.42], [32.84, 1.77], [34.84, 1.84], [36.96, 1.91], [39.17, 2.38], [41.86, 1.95], [43.98, 1.8], [45.99, 1.54], [47.79, 1.36], [49.35, 2.03], [51.73, 1.98], [53.95, 1.6], [55.84, 1.8], [58.04, 1.48], [59.97, 1.46], [61.68, 2.18]], f: [[0.01, 2.27], [2.6, 1.96], [4.75, 2.37], [7.41, 1.88], [9.49, 1.79], [11.45, 2.21], [13.86, 1.32], [15.46, 1.76], [17.41, 1.71], [19.46, 1.95], [21.62, 1.51], [23.48, 1.7], [25.39, 2.63], [28.37, 1.96], [30.45, 1.9], [32.55, 1.77], [34.68, 1.64], [36.62, 2.52], [39.48, 1.85], [41.51, 1.94], [43.63, 1.45], [45.24, 1.82], [47.23, 1.75], [49.32, 1.77], [51.33, 2.15], [53.75, 2.18], [56.12, 1.79], [58.09, 1.55], [59.99, 1.6], [61.77, 1.87]]};
