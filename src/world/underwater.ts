@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ISLANDS, TRENCHES, terrainHeight, seabedHeight, type Island } from './islands';
+import { ISLANDS, terrainHeight, seabedHeight, type Island } from './islands';
+import { WRECKS } from '../shared/sites';
 import { fbm, rng } from './noise';
 import { toonMaterial } from '../render/materials';
 import { floraMaterial } from './flora';
@@ -161,7 +162,6 @@ export class Underwater {
   private motes: THREE.Points;
   private clams: { top: THREE.Object3D; pearl: THREE.Mesh; open: number; respawn: number; phase: number }[] = [];
   private chests: { lid: THREE.Object3D; glow: THREE.Mesh; respawn: number; open: number }[] = [];
-  readonly sharkHomes: THREE.Vector3[] = [];
   readonly reefSpots: THREE.Vector3[] = [];
 
   constructor(private events: LootEvents, looted: Record<string, number>) {
@@ -330,30 +330,12 @@ export class Underwater {
   // ───────────── wrecks ─────────────
 
   private buildWrecks(looted: Record<string, number>) {
-    const find = (isl: Island, ang: number, target: number, from = 0.8): THREE.Vector3 => {
-      for (let f = from; f < 3; f += 0.02) {
-        const x = isl.x + Math.cos(ang) * isl.r * f, z = isl.z + Math.sin(ang) * isl.r * f;
-        if (terrainHeight(x, z) <= target) return new THREE.Vector3(x, terrainHeight(x, z), z);
-      }
-      const x = isl.x + Math.cos(ang) * isl.r * 3, z = isl.z + Math.sin(ang) * isl.r * 3;
-      return new THREE.Vector3(x, seabedHeight(x, z), z);
-    };
-    const byName = (n: string) => ISLANDS.find((i) => i.name === n)!;
-    const defs: [string, Island, number, number, number][] = [
-      ['The Gullwing', byName('Dawnwatch'), 0.15, -8.5, 1],
-      ['The Lantern Barge', byName('Lantern Cay'), 2.2, -9, 1],
-      ['The Merry Widow', byName('Twin Sisters'), 0.6, -22, 2],
-      ['The Sorrowmere', byName('Shard of Aurelon'), 2.8, -22, 2],
-      ['The Saltglass Galleon', byName('Saltglass Isle'), 3.6, -27, 3],
-      ['The Drowned Crown', byName('Old Spire'), 1.4, -27, 3],
-    ];
     const style = [{ hull: 3, sail: 2, trim: 1 }, { hull: 1, sail: 4, trim: 3 }, { hull: 4, sail: 1, trim: 0 }];
     const lidMat = toonMaterial({ color: '#7a4e2a' });
     const bodyMat = toonMaterial({ color: '#6a4224' });
     const bandMat = toonMaterial({ color: '#d9b25a' });
-    defs.forEach(([name, isl, ang, target, tier], k) => {
-      const trench = tier === 3 ? TRENCHES[k % TRENCHES.length] : null;
-      const p = trench ? new THREE.Vector3(trench.x + 6, terrainHeight(trench.x + 6, trench.z), trench.z) : find(isl, ang, target, 0.8);
+    WRECKS.forEach(({ name, tier, pos, heading }, k) => {
+      const p = new THREE.Vector3(pos.x, pos.y, pos.z);
       const site: WreckSite = { name, pos: p, depth: -p.y, tier };
       this.wrecks.push(site);
       // The hull of a ship, heeled over and settled into the sand.
@@ -361,7 +343,6 @@ export class Underwater {
       const hull = ship.hull;
       hull.removeFromParent();
       const holder = new THREE.Group();
-      const heading = ang + 1.2 + k;
       holder.position.set(p.x, p.y - 0.4, p.z);
       holder.rotation.set(0.08 * (k % 2 ? 1 : -1), heading, 0.55 * (k % 2 ? 1 : -1));
       holder.add(hull);
@@ -409,7 +390,6 @@ export class Underwater {
         ready: () => state.respawn <= 0,
         use: () => { state.respawn = 600; this.events.chest(site); },
       });
-      this.sharkHomes.push(new THREE.Vector3(p.x, p.y + 5, p.z));
       // Scattered planks.
       const r = rng(k * 7 + 1);
       for (let d = 0; d < 6; d++) {

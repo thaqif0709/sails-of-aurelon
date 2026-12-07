@@ -56,6 +56,8 @@ Accounts and saves are kept in one of two places:
 
 If the database can't be reached, the game keeps running, account requests answer 503, and players' progress stays in their browser until it's back.
 
+An account is required to set sail, so progress is never lost; `?offline=1` skips this for testing. Progress belongs to the account: logging out clears it from the browser, and a new account never inherits another account's voyage.
+
 Passwords are hashed with scrypt, and only hashes of session tokens are stored. Logins are limited to 20 tries per 10 minutes per address. Without an account, progress is still kept in the browser.
 
 ## Play
@@ -91,7 +93,7 @@ With the sail furled, the ship rows slowly, which helps get off a beach.
 
 ### URL options (for testing)
 
-- `?offline=1` skips the network and sails alone.
+- `?offline=1` skips the network and the account, and sails alone.
 - `?t=0.73` sets the start time of day. 0.25 is sunrise, 0.5 is noon, 0.75 is sunset.
 - `?res=360` sets the internal pixel height (270, 360 or 540).
 
@@ -106,12 +108,13 @@ Open two browser windows with the same sea code. The HUD shows "2 sailors in thi
 - **Sea:** Gerstner waves, computed identically in GLSL and on the CPU (`src/world/waves.ts`), so ships float on the waves you see.
 - **Audio:** everything is generated live with the Web Audio API (`src/audio/audio.ts`). There are no audio files.
 - **Server:** `server/index.js` serves `dist/`, keeps a clock per sea, and relays player and ship states at 10 Hz. `server/accounts.js` handles accounts and saves under `/api`, and `server/store.js` stores them.
+- **Shared sharks:** the Fangfins' brains (`src/shared/sharks.ts`) run on the sea server, so everyone in a sea sees and fights the same shark. Harpoon hits go to the server, which checks them (in reach, not too fast, damage capped) and applies them for everyone. Everyone who struck a shark gets its tooth and fin. Offline, the game runs the same brains itself. The server runs these TypeScript files directly with Node's built-in type stripping (Node 22.18 or newer), and they share the terrain (`src/shared/terrain.ts`) and wreck sites (`src/shared/sites.ts`) with the game.
 - **Ground and collisions:** walking height comes from the same height grid as the island meshes, so feet meet the visible ground. Huts, trees, rocks, ruins and the stall are solid, and the dock and altars are platforms you can stand on (`src/world/collide.ts`).
 
 ## Known limits of this build
 
 - The server only relays state and doesn't check it. Each client simulates its own ship.
 - Only a ship's owner can steer it. Other players can ride on its deck.
-- Creatures, chests and clams are simulated on each client, so every player sees their own.
+- Fish, crabs, chests and clams are simulated on each client, so every player has their own (personal loot).
 - The server trusts the save a signed-in client sends.
 - The myth islands' quests are not built yet.

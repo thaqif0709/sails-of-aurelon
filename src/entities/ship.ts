@@ -175,8 +175,9 @@ export class Ship {
     crow.position.set(0, DECK_Y + 11.6 + 3.2, -1.2);
     this.hull.add(crow);
     const sprit = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 6, 5), toonMaterial({ color: wood }));
-    sprit.rotation.x = Math.PI / 2 - 0.35;
-    sprit.position.set(0, DECK_Y + 1.6, -HALF_LEN - 2);
+    // Tilted up and forward, its thin tip holding the jib's front corner.
+    sprit.rotation.x = -(Math.PI / 2 - 0.35);
+    sprit.position.set(0, DECK_Y + 2.6 - 3 * Math.sin(0.35), -HALF_LEN - 4.2 + 3 * Math.cos(0.35));
     this.hull.add(sprit);
 
     // Main sail: a segmented sheet that bellies out with the wind.

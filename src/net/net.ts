@@ -1,4 +1,5 @@
 import type { PlayerNet } from '../player/player';
+import type { SharkEvent, SharkSnap } from '../shared/sharks';
 
 export interface ShipNet { x: number; z: number; h: number; sp: number; sl: number; r: number; st: [number, number, number] }
 export interface SailorState { ship: ShipNet; p: PlayerNet }
@@ -9,6 +10,8 @@ type Handlers = {
   join(info: SailorInfo): void;
   leave(id: number): void;
   states(list: [number, SailorState][]): void;
+  sharks(list: SharkSnap[]): void;
+  sharkEvents(list: SharkEvent[]): void;
   look(id: number, look: Record<string, number>, name: string): void;
   emote(id: number, e: string): void;
   status(s: 'connecting' | 'online' | 'offline' | 'full'): void;
@@ -56,6 +59,8 @@ export class SeaLink {
         case 'join': this.h.join({ id: m.id, name: m.name, look: m.look, state: null }); break;
         case 'leave': this.h.leave(m.id); break;
         case 'states': this.h.states(m.list); break;
+        case 'sharks': this.h.sharks(m.list); break;
+        case 'sharkEv': this.h.sharkEvents(m.list); break;
         case 'look': this.h.look(m.id, m.look, m.name); break;
         case 'emote': this.h.emote(m.id, m.e); break;
         case 'pong': this.h.clock(m.clock + (performance.now() - m.c) / 2); break;

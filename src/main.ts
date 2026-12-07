@@ -16,6 +16,7 @@ import { SeaAudio } from './audio/audio';
 import { loadProfile, buildCustomizer } from './ui/title';
 import { Underwater, type WreckSite } from './world/underwater';
 import { Creatures } from './entities/creatures';
+import { Sharks } from './entities/sharks';
 import { Character } from './entities/character';
 import { Harpoon } from './player/harpoon';
 import { ITEMS, UPGRADES, loadLocal, saveLocal, normalize, upgradeValue, itemCount, satchelValue, type SaveData } from './game/save';
@@ -152,6 +153,8 @@ const link = new SeaLink({
   },
   join(info) { addRemote(info); toast(`${info.name}`, 'A sail on the horizon', 3500); },
   leave(id) { removeRemote(id); },
+  sharks(list) { sharks.receive(list); },
+  sharkEvents(list) { sharks.apply(list); },
   states(list: [number, SailorState][]) {
     for (const [id, s] of list) if (id !== myId) remotes.get(id)?.push(s);
   },
@@ -193,7 +196,14 @@ $('randomize').onclick = () => customizer.randomize();
 $('set-sail').onclick = () => setSail();
 nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') setSail(); });
 
+/** An account is required to play, so progress is never lost. `?offline=1` skips it for testing. */
+const needAccount = params.get('offline') !== '1';
 function setSail() {
+  if (needAccount && !account.signedIn) {
+    $('acct-msg').textContent = 'Log in or create an account to set sail.';
+    $<HTMLInputElement>('acct-user').focus();
+    return;
+  }
   profile.name = nameInput.value.trim() || 'Sailor';
   profile.sea = seaInput.value.trim().toUpperCase();
   persist();
@@ -373,10 +383,27 @@ const underwater = new Underwater({
 }, save.looted);
 scene.add(underwater.group);
 
-const creatures = new Creatures(underwater.sharkHomes, underwater.reefSpots);
+const creatures = new Creatures(underwater.reefSpots);
 scene.add(creatures.group);
-creatures.onTell = (p) => { if (p.distanceTo(camera.position) < 40) audio.sfx('tell'); };
-creatures.onBite = () => { audio.sfx('bite'); };
+
+// The Fangfins are shared: the sea server runs them for everyone in the sea.
+const sharks = new Sharks({
+  send: (m) => link.send(m),
+  myId: () => (link.online ? myId : 0),
+  online: () => link.online,
+  onTell: (p) => { if (p.distanceTo(camera.position) < 40) audio.sfx('tell'); },
+  onBite: (dmg) => { player.hurt(dmg); audio.sfx('bite'); },
+  onHit: () => {},
+  onKill: (mine, p) => { if (mine || p.distanceTo(camera.position) < 60) audio.sfx('kill'); },
+  onLoot: (items, bestiary) => {
+    for (const id of items) addItem(id);
+    logBestiary(bestiary);
+    audio.sfx('catch');
+    persist();
+  },
+});
+scene.add(sharks.group);
+const huntTargets = () => [...creatures.targets, ...sharks.targets];
 
 const harpoon = new Harpoon();
 scene.add(harpoon.root);
@@ -656,7 +683,7 @@ function frame(now: number) {
       const from = player.firstPerson ? camera.position.clone().addScaledVector(tmp, 0.6) : hand.clone();
       harpoon.fire(from, aim.sub(from), t);
     }
-    harpoon.update(dt, t, hand, creatures.targets);
+    harpoon.update(dt, t, hand, huntTargets());
 
     // Things to use nearby: clams, chests, the trader.
     let nearUse: (typeof underwater.interactables)[number] | null = null;
@@ -685,7 +712,9 @@ function frame(now: number) {
     marrow.root.rotation.y += dy * Math.min(1, dt * 3);
     marrow.animate(dt, { speed: 0, wave: near && player.world.distanceTo(marrow.root.position) > 5 ? 1 : 0 });
   }
-  creatures.update(dt, t, { pos: player.world, inWater: playing && (player.mode === 'swim' || player.mode === 'dive'), hurt: (n) => player.hurt(n) }, camera.position);
+  const inWater = playing && blackoutT <= 0 && (player.mode === 'swim' || player.mode === 'dive');
+  creatures.update(dt, t, { pos: player.world, inWater }, camera.position);
+  sharks.update(dt, t, { pos: player.world, inWater });
 
   // Network: send our state 10 times a second.
   sendAcc += dt;
@@ -914,7 +943,12 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
   const out = $('acct-out'), inn = $('acct-in'), msg = $('acct-msg');
   const user = $<HTMLInputElement>('acct-user'), pass = $<HTMLInputElement>('acct-pass');
   const syncText: Record<string, string> = { idle: 'progress saved to your account', saving: 'saving...', saved: 'saved', error: 'could not save; will retry', offline: 'offline; will retry' };
+  // Whose progress this browser holds, so it never passes from one account to another.
+  const OWNER = 'soa.owner';
+  const freshProgress = () => adoptSave({ ...save, gold: 0, items: {}, upgrades: {}, discovered: [], bestiary: {}, looted: {}, updated: 0 });
   account.onChange = () => {
+    if (account.signedIn) localStorage.setItem(OWNER, account.username!.toLowerCase());
+    $('set-sail').classList.toggle('locked', needAccount && !account.signedIn);
     out.classList.toggle('hidden', account.signedIn);
     inn.classList.toggle('hidden', !account.signedIn);
     $('acct-name').textContent = account.username ?? '';
@@ -925,13 +959,16 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
     const u = user.value.trim(), p = pass.value;
     if (!u || !p) { msg.textContent = 'Enter a username and password.'; return; }
     try {
+      const owner = localStorage.getItem(OWNER);
       const remote = await account.login(u, p, create);
       pass.value = '';
       if (remote && remote.updated) {
         adoptSave(remote);
         msg.textContent = `Welcome back, ${account.username}.`;
       } else {
-        // A new account takes the voyage so far in this browser.
+        // A new account takes this browser's voyage only if it belonged to no account
+        // (progress from before accounts were required); otherwise it starts fresh.
+        if (owner && owner !== account.username!.toLowerCase()) freshProgress();
         if (!nameInput.value.trim()) nameInput.value = account.username ?? '';
         account.queue(save, 0);
         msg.textContent = create ? 'Account made. Your progress will be kept.' : 'Signed in.';
@@ -943,7 +980,15 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
   $('acct-login').onclick = () => void go(false);
   $('acct-register').onclick = () => void go(true);
   pass.addEventListener('keydown', (e) => { if (e.key === 'Enter') void go(false); });
-  $('acct-logout').onclick = async () => { await account.logout(); msg.textContent = 'Logged out. This browser keeps its own copy.'; };
+  $('acct-logout').onclick = async () => {
+    account.queue(save, 0);
+    await account.flush();
+    await account.logout();
+    // The voyage stays with the account, not with this browser.
+    freshProgress();
+    localStorage.removeItem(OWNER);
+    msg.textContent = 'Logged out. Your voyage is safe in your account.';
+  };
   account.onChange();
   void account.resume().then((remote) => { if (remote && remote.updated) adoptSave(remote); });
   window.addEventListener('pagehide', () => { if (account.signedIn) { account.queue(save, 0); void account.flush(); } });
@@ -952,4 +997,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, harpoon, account, openTrade, input, camera, marrowPos: TRADER };
+(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, harpoon, account, openTrade, input, camera, marrowPos: TRADER };

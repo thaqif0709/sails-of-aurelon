@@ -6,8 +6,8 @@ import { rng } from '../world/noise';
 import { toonMaterial } from '../render/materials';
 
 /**
- * Things to hunt: schools of reef fish, Shellback crabs on the beaches and the Fangfin,
- * a reef shark with a readable attack. Creatures are simulated by each client.
+ * Small things to hunt: schools of reef fish and Shellback crabs on the beaches. They are
+ * scenery with a catch, so each client simulates its own; the Fangfins are shared (sharks.ts).
  */
 
 /** Something the harpoon can strike. */
@@ -22,13 +22,12 @@ export interface Target {
 }
 
 export interface Prey {
-  /** Where the player is, and whether they're in the water (sharks only bite swimmers). */
+  /** Where the player is, and whether they're in the water (fish flee swimmers). */
   pos: THREE.Vector3;
   inWater: boolean;
-  hurt(amount: number): void;
 }
 
-function paint(g: THREE.BufferGeometry, color: THREE.Color | ((x: number, y: number, z: number) => THREE.Color)): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, color: THREE.Color | ((x: number, y: number, z: number) => THREE.Color)): THREE.BufferGeometry {
   const geo = g.index ? g.toNonIndexed() : g;
   geo.deleteAttribute('uv');
   geo.computeVertexNormals();
@@ -82,13 +81,9 @@ export class Creatures {
   readonly group = new THREE.Group();
   readonly targets: Target[] = [];
   private schools: School[] = [];
-  private sharks: Shark[] = [];
   private crabs: Crab[] = [];
-  /** Called when something announces itself (a shark's tell), for sound. */
-  onTell: (pos: THREE.Vector3) => void = () => {};
-  onBite: () => void = () => {};
 
-  constructor(sharkHomes: THREE.Vector3[], reefSpots: THREE.Vector3[]) {
+  constructor(reefSpots: THREE.Vector3[]) {
     this.group.name = 'creatures';
     const r = rng(2024);
     const fishMat = toonMaterial({ vertexColors: true });
@@ -143,14 +138,6 @@ export class Creatures {
         }
       }
     }
-    // Fangfins patrol the wrecks and one prowls the shelf between Dawnwatch and Palm Key.
-    const homes = [...sharkHomes, new THREE.Vector3(140, -8, -300)];
-    homes.forEach((h, k) => {
-      const shark = new Shark(h, k);
-      this.sharks.push(shark);
-      this.group.add(shark.root);
-      this.targets.push(shark.target);
-    });
     // Shellback crabs on sandy beaches.
     for (const isl of ISLANDS) {
       if (isl.kind === 'rocky') continue;
@@ -213,206 +200,7 @@ export class Creatures {
       }
       sc.mesh.instanceMatrix.needsUpdate = true;
     }
-    for (const sh of this.sharks) sh.update(dt, time, prey, cam, this);
     for (const c of this.crabs) c.update(dt, time, prey, cam);
-  }
-}
-
-// ───────────────────────── the Fangfin ─────────────────────────
-
-type SharkState = 'patrol' | 'stalk' | 'tell' | 'lunge' | 'retreat' | 'dead';
-
-class Shark {
-  readonly root = new THREE.Group();
-  readonly target: Target;
-  private body = new THREE.Group();
-  private tail = new THREE.Group();
-  private eyeMat = new THREE.MeshBasicMaterial({ color: '#ffe9a0' });
-  private skinMat: THREE.MeshToonMaterial;
-  private state: SharkState = 'patrol';
-  private timer = 0;
-  private hp = 4;
-  private enraged = false;
-  private vel = new THREE.Vector3();
-  private orbit = 0;
-  private respawn = 0;
-  private flash = 0;
-  private bit = false;
-  readonly pos: THREE.Vector3;
-
-  constructor(private home: THREE.Vector3, seed: number) {
-    this.pos = home.clone().add(new THREE.Vector3(8, 0, 0));
-    this.root.position.copy(this.pos);
-    this.orbit = seed * 1.7;
-    this.skinMat = toonMaterial({ vertexColors: true });
-    const top = new THREE.Color('#5d6f82'), belly = new THREE.Color('#d9dfe6');
-    const bodyG = new THREE.IcosahedronGeometry(1, 1);
-    bodyG.scale(0.62, 0.7, 2.1);
-    this.body.add(new THREE.Mesh(paint(bodyG, (_x, y) => (y < -0.18 ? belly : top)), this.skinMat));
-    const snout = new THREE.ConeGeometry(0.5, 1.2, 6);
-    snout.rotateX(-Math.PI / 2);
-    snout.scale(1, 0.75, 1);
-    snout.translate(0, -0.05, -2.4);
-    this.body.add(new THREE.Mesh(paint(snout, (_x, y) => (y < -0.12 ? belly : top)), this.skinMat));
-    const dorsal = new THREE.ConeGeometry(0.55, 1.4, 3);
-    dorsal.scale(0.25, 1, 1);
-    dorsal.translate(0, 1.15, 0.1);
-    dorsal.rotateX(0.35);
-    this.body.add(new THREE.Mesh(paint(dorsal, top.clone().multiplyScalar(0.85)), this.skinMat));
-    for (const side of [-1, 1]) {
-      const pec = new THREE.ConeGeometry(0.4, 1.3, 3);
-      pec.scale(0.25, 1, 1);
-      pec.rotateZ(side * 1.9);
-      pec.translate(side * 0.85, -0.35, -0.5);
-      this.body.add(new THREE.Mesh(paint(pec, top), this.skinMat));
-      const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), this.eyeMat);
-      eye.position.set(side * 0.38, 0.12, -1.9);
-      this.body.add(eye);
-    }
-    // Teeth: a pale jaw line.
-    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.07, 0.5), new THREE.MeshBasicMaterial({ color: '#f4efe6' }));
-    jaw.position.set(0, -0.32, -2.05);
-    this.body.add(jaw);
-    const tailG = new THREE.ConeGeometry(0.6, 1.6, 3);
-    tailG.scale(0.2, 1.2, 1);
-    tailG.rotateX(Math.PI / 2 + 0.3);
-    tailG.translate(0, 0.25, 0.6);
-    this.tail.add(new THREE.Mesh(paint(tailG, top), this.skinMat));
-    this.tail.position.z = 1.9;
-    this.body.add(this.tail);
-    this.root.add(this.body);
-    this.root.scale.setScalar(1.1);
-
-    this.target = {
-      pos: this.pos,
-      radius: 1.6,
-      alive: () => this.state !== 'dead',
-      strike: (dmg, from) => {
-        if (this.state === 'dead') return null;
-        this.hp -= dmg;
-        this.flash = 0.4;
-        if (this.hp <= 0) {
-          this.state = 'dead';
-          this.respawn = 180;
-          this.timer = 0;
-          return { items: ['fangTooth', 'fangFin'], bestiary: 'Fangfin' };
-        }
-        if (this.hp <= 2 && !this.enraged) this.enraged = true;
-        // Struck: it peels away, then comes back angrier.
-        this.state = 'retreat';
-        this.timer = 1.6;
-        this.vel.subVectors(this.pos, from).setY(0).setLength(9);
-        return null;
-      },
-    };
-  }
-
-  update(dt: number, time: number, prey: Prey, cam: THREE.Vector3, world: Creatures) {
-    const surface = heightAt(this.pos.x, this.pos.z, time);
-    const ground = terrainHeight(this.pos.x, this.pos.z);
-    const toPrey = new THREE.Vector3().subVectors(prey.pos, this.pos);
-    const dist = toPrey.length();
-    const speedUp = this.enraged ? 1.35 : 1;
-    this.flash = Math.max(0, this.flash - dt);
-    this.timer -= dt;
-    const goal = new THREE.Vector3();
-    let speed = 4;
-
-    switch (this.state) {
-      case 'dead': {
-        // Drift up belly-first, then vanish; return later.
-        this.pos.y = Math.min(surface - 0.4, this.pos.y + dt * 0.8);
-        this.body.rotation.z = Math.min(Math.PI, this.body.rotation.z + dt * 1.5);
-        this.respawn -= dt;
-        this.root.visible = this.respawn > 170;
-        if (this.respawn <= 0 && this.home.distanceTo(cam) > 40) {
-          this.state = 'patrol';
-          this.hp = 4;
-          this.enraged = false;
-          this.pos.copy(this.home);
-          this.body.rotation.z = 0;
-          this.root.visible = true;
-        }
-        this.root.position.copy(this.pos);
-        return;
-      }
-      case 'patrol': {
-        this.orbit += dt * 0.15;
-        goal.set(this.home.x + Math.cos(this.orbit) * 14, this.home.y + Math.sin(this.orbit * 2.3) * 2, this.home.z + Math.sin(this.orbit) * 14);
-        speed = 3.2;
-        if (prey.inWater && dist < 24) { this.state = 'stalk'; this.timer = 3 + Math.random() * 3; }
-        break;
-      }
-      case 'stalk': {
-        // Circle the swimmer, closing in.
-        this.orbit += dt * 0.55 * speedUp;
-        const r = 7;
-        goal.set(prey.pos.x + Math.cos(this.orbit) * r, prey.pos.y + 0.5, prey.pos.z + Math.sin(this.orbit) * r);
-        speed = 5 * speedUp;
-        if (!prey.inWater || dist > 34) this.state = 'patrol';
-        else if (this.timer <= 0) { this.state = 'tell'; this.timer = this.enraged ? 0.55 : 0.85; world.onTell(this.pos); }
-        break;
-      }
-      case 'tell': {
-        // The tell: it stops, faces you, shudders and its eyes burn red.
-        goal.copy(this.pos);
-        speed = 0.5;
-        this.vel.multiplyScalar(1 - dt * 4);
-        this.face(toPrey, dt * 8);
-        this.body.position.x = Math.sin(time * 60) * 0.06;
-        if (this.timer <= 0) {
-          this.state = 'lunge';
-          this.timer = 1.0;
-          this.bit = false;
-          this.vel.copy(toPrey).setLength(17 * speedUp);
-        }
-        break;
-      }
-      case 'lunge': {
-        this.body.position.x = 0;
-        if (!this.bit && dist < 2.3 && prey.inWater) {
-          this.bit = true;
-          prey.hurt(this.enraged ? 32 : 22);
-          world.onBite();
-          this.timer = Math.min(this.timer, 0.2);
-        }
-        if (this.timer <= 0) { this.state = 'retreat'; this.timer = 2.2; this.vel.setLength(6); }
-        break;
-      }
-      case 'retreat': {
-        if (this.timer <= 0) this.state = prey.inWater && dist < 30 ? 'stalk' : 'patrol';
-        this.timer = this.state === 'stalk' ? 2.5 + Math.random() * 2.5 : this.timer;
-        break;
-      }
-    }
-
-    if (this.state === 'patrol' || this.state === 'stalk') {
-      const want = goal.sub(this.pos);
-      if (want.lengthSq() > 0.01) want.setLength(speed);
-      this.vel.lerp(want, Math.min(1, dt * 1.5));
-    } else if (this.state === 'retreat') {
-      this.vel.multiplyScalar(1 - dt * 0.6);
-    }
-    this.pos.addScaledVector(this.vel, dt);
-    // Stay in the water: fin may break the surface, belly above the sand.
-    this.pos.y = THREE.MathUtils.clamp(this.pos.y, ground + 1.2, surface - 0.55);
-    if (this.state !== 'tell') this.face(this.vel, dt * 4);
-    this.root.position.copy(this.pos);
-    this.tail.rotation.y = Math.sin(time * (this.state === 'lunge' ? 22 : 7)) * 0.45;
-    const red = this.state === 'tell' || this.state === 'lunge' || this.enraged;
-    this.eyeMat.color.set(red ? '#ff3b2a' : '#ffe9a0');
-    this.skinMat.emissive.setRGB(this.flash > 0 ? 0.8 : this.enraged ? 0.12 : 0, this.flash > 0 ? 0.2 : 0, 0);
-  }
-
-  private face(dir: THREE.Vector3, k: number) {
-    if (dir.lengthSq() < 0.0001) return;
-    const yaw = Math.atan2(-dir.x, -dir.z);
-    const pitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) * 0.6;
-    let dy = yaw - this.root.rotation.y;
-    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.root.rotation.order = 'YXZ';
-    this.root.rotation.y += dy * Math.min(1, k);
-    this.root.rotation.x += (pitch - this.root.rotation.x) * Math.min(1, k);
   }
 }
 

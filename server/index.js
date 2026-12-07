@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { handleApi } from './accounts.js';
+import { tickSharks, hitShark } from './sharks.js';
 
 const PORT = Number(process.env.PORT || 8080);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -150,6 +151,8 @@ wss.on('connection', (ws) => {
       broadcast(sea, { t: 'look', id, look: me.look, name: me.name }, id);
     } else if (msg.t === 'emote' && typeof msg.e === 'string') {
       broadcast(sea, { t: 'emote', id, e: msg.e.slice(0, 16) }, id);
+    } else if (msg.t === 'hitShark') {
+      hitShark(sea, me, msg, broadcast);
     } else if (msg.t === 'ping') {
       send(ws, { t: 'pong', c: msg.c, clock: (Date.now() - sea.born) % DAY_MS });
     }
@@ -180,6 +183,7 @@ setInterval(() => {
       if (s.dirty && s.state) { list.push([s.id, s.state]); s.dirty = false; }
     }
     if (list.length) broadcast(sea, { t: 'states', list });
+    tickSharks(sea, TICK_MS / 1000, broadcast);
   }
 }, TICK_MS);
 
