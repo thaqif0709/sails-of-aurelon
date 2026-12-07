@@ -156,7 +156,7 @@ function build(): MonsterRig {
   cropG.scale(0.5, 1.15, 0.85);
   const slatG = new THREE.BoxGeometry(0.14, 2.5, 0.62);
   slatG.translate(0.02, 0, 0.3);
-  const slat = paint(slatG, (_x, y) => (Math.abs(y) > 1.05 ? BACK : BONE_DARK));
+  const slat = paint(slatG, (x) => (x > 0 ? BONE_DARK : STRIPE));
   for (const side of [-1, 1]) {
     const crop = new THREE.Mesh(cropG, cropMat);
     crop.position.set(side * 1.42, 0.05, 0.75);
