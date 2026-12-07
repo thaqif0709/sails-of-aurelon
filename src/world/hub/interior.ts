@@ -313,15 +313,15 @@ function subtract(a: Hole, h: Hole): Hole[] {
   keep({ x0: xa, x1: xb, y0: ya, y1: yb, z0: h.z1, z1: a.z1 });
   return out;
 }
-const inside = (h: Hole, x: number, y: number, z: number) => x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1 && z > h.z0 && z < h.z1;
 
 /**
  * Place `src` with matrix `full`, cutting it around the holes. Returns null when it doesn't
  * touch any hole (place it as usual), otherwise the pieces to place instead, each with its
  * own matrix (none at all when it vanishes into a hole). Boxes that sit square to the
- * building are cut exactly; anything else is dropped if its middle is inside a hole.
+ * building are cut exactly into boxes; anything else returns 'clip', to be placed whole
+ * and then cut with carveTris.
  */
-export function carve(src: THREE.BufferGeometry, full: THREE.Matrix4, holes: Hole[]): [THREE.BufferGeometry, THREE.Matrix4][] | null {
+export function carve(src: THREE.BufferGeometry, full: THREE.Matrix4, holes: Hole[]): [THREE.BufferGeometry, THREE.Matrix4][] | 'clip' | null {
   if (!src.boundingBox) src.computeBoundingBox();
   BB.copy(src.boundingBox!).applyMatrix4(full);
   const a: Hole = { x0: BB.min.x, x1: BB.max.x, y0: BB.min.y, y1: BB.max.y, z0: BB.min.z, z1: BB.max.z };
@@ -337,25 +337,71 @@ export function carve(src: THREE.BufferGeometry, full: THREE.Matrix4, holes: Hol
       return parts.map((b) => [new THREE.BoxGeometry(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0), new THREE.Matrix4().makeTranslation((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2)]);
     }
   }
-  BB.getCenter(V);
-  return holes.some((h) => inside(h, V.x, V.y, V.z)) ? [] : null;
+  // Anything else that reaches into a hole is placed whole, then cut triangle by triangle.
+  return 'clip';
 }
 
-/** Drop the triangles of an already-placed geometry whose middles fall inside a hole. */
+type Vert = number[]; // x, y, z, r, g, b
+
+/** The part of a polygon on one side of an axis plane (`sign` +1: above `at`; -1: below). */
+function clipPoly(poly: Vert[], axis: number, at: number, sign: number): Vert[] {
+  const out: Vert[] = [];
+  for (let k = 0; k < poly.length; k++) {
+    const p = poly[k], q = poly[(k + 1) % poly.length];
+    const dp = (p[axis] - at) * sign, dq = (q[axis] - at) * sign;
+    if (dp >= 0) out.push(p);
+    if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) {
+      const f = dp / (dp - dq);
+      const v = p.map((n, j) => n + (q[j] - n) * f);
+      v[axis] = at;
+      out.push(v);
+    }
+  }
+  return out.length >= 3 ? out : [];
+}
+
+/** Cut the holes out of an already-placed geometry, triangle by triangle, exactly. */
 export function carveTris(geo: THREE.BufferGeometry, holes: Hole[]): void {
   const pos = geo.getAttribute('position'), col = geo.getAttribute('color');
   const keepP: number[] = [], keepC: number[] = [];
+  let changed = false;
   for (let k = 0; k < pos.count; k += 3) {
-    const x = (pos.getX(k) + pos.getX(k + 1) + pos.getX(k + 2)) / 3, y = (pos.getY(k) + pos.getY(k + 1) + pos.getY(k + 2)) / 3, z = (pos.getZ(k) + pos.getZ(k + 1) + pos.getZ(k + 2)) / 3;
-    if (holes.some((h) => inside(h, x, y, z))) continue;
-    for (let j = 0; j < 3; j++) {
-      keepP.push(pos.getX(k + j), pos.getY(k + j), pos.getZ(k + j));
-      if (col) keepC.push(col.getX(k + j), col.getY(k + j), col.getZ(k + j));
+    const tri: Vert[] = [0, 1, 2].map((j) => [pos.getX(k + j), pos.getY(k + j), pos.getZ(k + j), col ? col.getX(k + j) : 0, col ? col.getY(k + j) : 0, col ? col.getZ(k + j) : 0]);
+    let polys: Vert[][] = [tri];
+    for (const h of holes) {
+      const lo = [h.x0, h.y0, h.z0], hi = [h.x1, h.y1, h.z1];
+      const next: Vert[][] = [];
+      for (const poly of polys) {
+        // Wholly to one side of the hole: untouched.
+        if ([0, 1, 2].some((ax) => poly.every((v) => v[ax] <= lo[ax]) || poly.every((v) => v[ax] >= hi[ax]))) { next.push(poly); continue; }
+        changed = true;
+        let rest = poly;
+        for (let ax = 0; ax < 3 && rest.length; ax++) {
+          const below = clipPoly(rest, ax, lo[ax], -1);
+          if (below.length) next.push(below);
+          rest = clipPoly(rest, ax, lo[ax], 1);
+          if (!rest.length) break;
+          const above = clipPoly(rest, ax, hi[ax], 1);
+          if (above.length) next.push(above);
+          rest = clipPoly(rest, ax, hi[ax], -1);
+        }
+      }
+      polys = next;
+    }
+    for (const poly of polys) {
+      for (let j = 1; j < poly.length - 1; j++) {
+        const A = poly[0], B = poly[j], Cc = poly[j + 1];
+        // Skip slivers left by the cuts.
+        const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = Cc[0] - A[0], vy = Cc[1] - A[1], vz = Cc[2] - A[2];
+        if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-7) continue;
+        for (const v of [A, B, Cc]) { keepP.push(v[0], v[1], v[2]); keepC.push(v[3], v[4], v[5]); }
+      }
     }
   }
-  if (keepP.length === pos.count * 3) return;
+  if (!changed) return;
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(keepP), 3));
   if (col) geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(keepC), 3));
+  geo.deleteAttribute('normal');
 }
 
 /**

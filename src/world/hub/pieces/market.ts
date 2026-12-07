@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { toonMaterial } from '../../../render/materials';
 import { surfaceMaterial } from '../../../render/surfaces';
 import type { HubKit, HubPiece } from '../types';
-import { buildRoom, carve, roomHoles, type Hole, type RoomSpec } from '../interior';
+import { buildRoom, carve, carveTris, roomHoles, type Hole, type RoomSpec } from '../interior';
 
 // ───────────────────────── shared materials ─────────────────────────
 
@@ -78,6 +78,13 @@ class Geo {
     const full = new THREE.Matrix4().multiplyMatrices(this.stack[this.stack.length - 1], m);
     if (this.holes.length) {
       const cut = carve(src, full, this.holes);
+      if (cut === 'clip') {
+        this.place(src, col, full);
+        const geo = this.parts[this.parts.length - 1];
+        carveTris(geo, this.holes);
+        if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+        return this;
+      }
       if (cut) { for (const [g2, m2] of cut) this.place(g2, col, m2); return this; }
     }
     return this.place(src, col, full);

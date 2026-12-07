@@ -61,6 +61,8 @@ export interface Town {
   group: THREE.Group;
   /** Named points in world space: 'npc:barkeep', 'use:shop', ... with the piece they belong to. */
   spots: TownSpot[];
+  /** Every swinging door, where it stands and which way its house faces. */
+  doors: { x: number; z: number; rot: number }[];
   /**
    * cam: the camera's position, so roofs lift away when you look around indoors. people:
    * where sailors and townsfolk stand, so doors open for them.
@@ -80,7 +82,7 @@ export function buildTown(): Town {
   const Y = HUB.ground;
   // Roofs to hide while the camera is inside their building.
   // Doors that swing open for whoever walks up to them.
-  const doors: { leaf: THREE.Object3D; x: number; z: number; swing: number; open: number }[] = [];
+  const doors: { leaf: THREE.Object3D; x: number; z: number; swing: number; open: number; rot: number }[] = [];
   const roofs: { obj: THREE.Object3D; x: number; z: number; c: number; s: number; hw: number; hd: number; top: number }[] = [];
 
   for (const p of LAYOUT) {
@@ -101,7 +103,7 @@ export function buildTown(): Town {
     for (const o of piece.circles) addCircle(tx(o.x, o.z), tz(o.x, o.z), o.r, Y + o.y0, Y + o.y1);
     for (const f of piece.platforms) addPlatform(tx(f.x, f.z), tz(f.x, f.z), f.w, f.d, f.rot + p.rot, Y + f.top);
     for (const r of piece.rooms ?? []) addRoom(tx(r.x, r.z), tz(r.x, r.z), r.w, r.d, r.rot + p.rot, Y + r.y0, Y + r.y1);
-    for (const d of piece.doors ?? []) doors.push({ leaf: d.leaf, x: tx(d.x, d.z), z: tz(d.x, d.z), swing: d.swing, open: 0 });
+    for (const d of piece.doors ?? []) doors.push({ leaf: d.leaf, x: tx(d.x, d.z), z: tz(d.x, d.z), swing: d.swing, open: 0, rot: p.rot });
     piece.group.traverse((o) => {
       if (o.name.endsWith('-roof')) roofs.push({ obj: o, x: wx, z: wz, c, s, hw: piece.footprint.w * 0.45, hd: piece.footprint.d * 0.4, top: Y + 7 });
     });
@@ -135,6 +137,7 @@ export function buildTown(): Town {
     group,
     spots,
     lamps,
+    doors,
     update(dt, time, night, cam, people) {
       for (const p of pieces) p.update?.(dt, time, night);
       for (const d of doors) {
