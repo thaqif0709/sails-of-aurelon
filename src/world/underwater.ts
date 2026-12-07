@@ -211,6 +211,7 @@ export class Underwater {
     this.group.add(this.motes);
   }
   private basePositions: Float32Array;
+  private deep: THREE.Object3D[] | null = null;
 
   // ───────────── reefs ─────────────
 
@@ -408,6 +409,14 @@ export class Underwater {
     // The world under the sea only matters when you can see it.
     const show = underwater || cam.y < 1.5;
     this.seabed.visible = show;
+    // Reefs, clams and wrecks under the surface can't be seen through the sea from above:
+    // don't draw them (hundreds of draws) until the camera goes down to them.
+    if (!this.deep) {
+      const box = new THREE.Box3();
+      this.group.updateMatrixWorld(true);
+      this.deep = this.group.children.filter((o) => o !== this.seabed && o !== this.motes && !this.shafts.includes(o as THREE.Mesh) && box.setFromObject(o).max.y < -0.3);
+    }
+    for (const o of this.deep) o.visible = show;
     for (const s of this.shafts) s.visible = underwater && sunDir.y > 0;
     this.motes.visible = underwater;
 

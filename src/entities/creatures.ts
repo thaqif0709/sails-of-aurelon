@@ -160,7 +160,10 @@ export class Creatures {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3(0, 0, 0);
     const fwd = new THREE.Vector3(0, 0, -1);
     const dir = new THREE.Vector3();
-    for (const sc of this.schools) {
+    // Fish can't be seen through the sea from above it: skip drawing and moving them.
+    const under = cam.y < 1.5;
+    for (const sc of this.schools) sc.mesh.visible = under;
+    for (const sc of under ? this.schools : []) {
       const far = sc.home.distanceTo(cam) > 160;
       // Wander the goal around home; flee from the player.
       if (sc.center.distanceTo(sc.goal) < 2 || Math.random() < dt * 0.05) {
@@ -270,7 +273,9 @@ class Crab {
       if (this.respawn <= 0 && this.home.distanceTo(cam) > 25) { this.alive = true; this.pos.copy(this.home); this.root.visible = true; }
       return;
     }
-    if (this.pos.distanceTo(cam) > 120) return;
+    const far = this.pos.distanceTo(cam) > 120;
+    this.root.visible = !far;
+    if (far) return;
     const away = new THREE.Vector3().subVectors(this.pos, prey.pos).setY(0);
     const scared = away.length() < 6;
     if (scared) this.goal.copy(this.pos).addScaledVector(away.normalize(), 4);

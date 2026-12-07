@@ -115,7 +115,7 @@ function glowMaterial(hex: string) {
 
 export interface IslandsHandle {
   group: THREE.Group;
-  update(time: number, dt: number, look: Look, sunDir: THREE.Vector3): void;
+  update(time: number, dt: number, look: Look, sunDir: THREE.Vector3, cam?: THREE.Vector3): void;
   lanternLights: THREE.PointLight[];
 }
 
@@ -169,6 +169,8 @@ export function buildIslands(): IslandsHandle {
     starfish: { geo: F.starfishGeometry(), mat: F.floraMaterial({ sway: 0, fade: [40, 65], doubleSide: true }) },
     driftwood: { geo: F.driftwoodGeometry(), mat: still },
   };
+  const FADE_END: Record<string, number> = { grass: 110, fern: 120, flowerW: 95, flowerY: 95, flowerP: 95, flowerR: 95, flowerB: 95, pebbles: 80, shell: 65, starfish: 65 };
+  const culled: { im: THREE.InstancedMesh; at: THREE.Vector3; r: number; far: number }[] = [];
   for (const [key, list] of Object.entries(lists)) {
     const k = kinds[key];
     if (!k || !list.length) continue;
@@ -189,6 +191,10 @@ export function buildIslands(): IslandsHandle {
       im.computeBoundingSphere();
       im.castShadow = !!k.shadow;
       group.add(im);
+      // Past this distance the clump is too small to see (or has faded right out): don't draw it.
+      const fade = FADE_END[key] ?? (k.shadow ? 900 : 260);
+      im.computeBoundingSphere();
+      culled.push({ im, at: im.boundingSphere!.center.clone(), r: im.boundingSphere!.radius, far: fade });
     }
   }
 
@@ -198,8 +204,9 @@ export function buildIslands(): IslandsHandle {
   return {
     group,
     lanternLights,
-    update(time, _dt, look, sunDir) {
+    update(time, _dt, look, sunDir, cam) {
       F.floraUniforms.uFloraTime.value = time;
+      if (cam) for (const c of culled) c.im.visible = Math.hypot(c.at.x - cam.x, c.at.z - cam.z) - c.r < c.far;
       foam.uniforms.uTime.value = time;
       foam.uniforms.uSeaScale.value = sea.scale;
       foam.uniforms.uFoam.value.copy(look.foam);

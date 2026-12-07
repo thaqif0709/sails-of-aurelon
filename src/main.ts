@@ -303,6 +303,38 @@ function setRes(h: number) {
   onResize();
 }
 resButtons.forEach((b) => (b.onclick = () => setRes(Number(b.dataset.res))));
+// Graphics: Pretty draws sun shadows; Fast skips them (the costliest extra pass) for
+// slower laptops. Auto starts pretty and drops to fast if frames stay slow.
+type Gfx = 'auto' | 'fast' | 'pretty';
+let gfx: Gfx = (['auto', 'fast', 'pretty'] as const).find((g) => g === localStorage.getItem('soa.gfx')) ?? 'auto';
+let gfxFast = false;
+const gfxButtons = [...document.querySelectorAll<HTMLButtonElement>('#gfx-seg button')];
+function setFast(fast: boolean) {
+  if (fast === gfxFast) return;
+  gfxFast = fast;
+  sunLight.castShadow = !fast;
+  // Lit materials compile shadow code in or out: let them rebuild once.
+  scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true)); });
+}
+function setGfx(g: Gfx) {
+  gfx = g;
+  localStorage.setItem('soa.gfx', g);
+  gfxButtons.forEach((b) => b.classList.toggle('on', b.dataset.gfx === g));
+  setFast(g === 'fast');
+  slowFor = 0;
+}
+gfxButtons.forEach((b) => (b.onclick = () => setGfx(b.dataset.gfx as Gfx)));
+let slowFor = 0, frameAvg = 1 / 60;
+/** Auto graphics: watch the frame time while sailing and ease off if it stays slow. */
+function watchFrames(dt: number) {
+  if (gfx !== 'auto' || gfxFast || !playing || document.hidden) return;
+  frameAvg += (dt - frameAvg) * 0.05;
+  slowFor = frameAvg > 1 / 40 ? slowFor + dt : 0;
+  if (slowFor > 5) {
+    setFast(true);
+    toast('Graphics eased', 'Shadows off to keep things smooth. Change it under Esc · Settings.', 5000);
+  }
+}
 $<HTMLInputElement>('volume').oninput = (e) => {
   audio.volume = Number((e.target as HTMLInputElement).value) / 100;
   audio.toggleMute(); audio.toggleMute();
@@ -329,6 +361,7 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 setRes(resHeight);
+setGfx(gfx);
 
 
 // ───────────────────────── saving & accounts ─────────────────────────
@@ -801,6 +834,7 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   t += dt;
+  watchFrames(dt);
 
   // Time of day.
   if (playing && input.held('KeyT')) timeOffset += dt * 1000 * 60;
@@ -1002,7 +1036,7 @@ function frame(now: number) {
   }
 
   // World look.
-  islands.update(t, dt, look, sunDir);
+  islands.update(t, dt, look, sunDir, camera.position);
   town.update(dt, t, look.lanterns, camera.position);
   const night = sunDir.y < -0.02;
   const lightDir = night ? moonDir : sunDir;
@@ -1312,4 +1346,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs };
+(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs };
