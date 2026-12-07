@@ -42,7 +42,7 @@ const LAYOUT: Place[] = (() => {
     L.push({ id: 'lamppost', x: Math.cos(a) * 23, z: Math.sin(a) * 23, rot: 0 });
   }
   for (const z of [34, 48, 60]) for (const x of [-12, 4]) L.push({ id: 'lamppost', x, z, rot: 0 });
-  for (const [x, z, r] of [[-22, 52, 0.4], [14, 56, -0.8], [-40, 6, 1.2], [20, 30, 2.2]]) L.push({ id: 'crates', x, z, rot: r });
+  for (const [x, z, r] of [[-22, 52, 0.4], [14, 56, -0.8], [-46, 14, 1.2], [20, 30, 2.2]]) L.push({ id: 'crates', x, z, rot: r });
   return L;
 })();
 
@@ -56,7 +56,8 @@ export interface Town {
   group: THREE.Group;
   /** Named points in world space: 'npc:barkeep', 'use:shop', ... with the piece they belong to. */
   spots: TownSpot[];
-  update(dt: number, time: number, night: number): void;
+  /** cam: the camera's position, so roofs lift away when you look around indoors. */
+  update(dt: number, time: number, night: number, cam?: THREE.Vector3): void;
 }
 
 export function buildTown(): Town {
@@ -65,6 +66,8 @@ export function buildTown(): Town {
   const spots: TownSpot[] = [];
   const pieces: HubPiece[] = [];
   const Y = HUB.ground;
+  // Roofs to hide while the camera is inside their building.
+  const roofs: { obj: THREE.Object3D; x: number; z: number; c: number; s: number; hw: number; hd: number; top: number }[] = [];
 
   for (const p of LAYOUT) {
     const make = makers[p.id];
@@ -82,6 +85,9 @@ export function buildTown(): Town {
     for (const b of piece.solids) addBoxSolid(tx(b.x, b.z), tz(b.x, b.z), b.w, b.d, b.rot + p.rot, Y + b.y0, Y + b.y1);
     for (const o of piece.circles) addCircle(tx(o.x, o.z), tz(o.x, o.z), o.r, Y + o.y0, Y + o.y1);
     for (const f of piece.platforms) addPlatform(tx(f.x, f.z), tz(f.x, f.z), f.w, f.d, f.rot + p.rot, Y + f.top);
+    piece.group.traverse((o) => {
+      if (o.name.endsWith('-roof')) roofs.push({ obj: o, x: wx, z: wz, c, s, hw: piece.footprint.w * 0.45, hd: piece.footprint.d * 0.4, top: Y + 7 });
+    });
     for (const sp of piece.spots) {
       spots.push({ id: sp.id, piece: p.id, pos: new THREE.Vector3(tx(sp.x, sp.z), Y + sp.y, tz(sp.x, sp.z)), facing: sp.facing + p.rot });
     }
@@ -93,7 +99,15 @@ export function buildTown(): Town {
   return {
     group,
     spots,
-    update(dt, time, night) { for (const p of pieces) p.update?.(dt, time, night); },
+    update(dt, time, night, cam) {
+      for (const p of pieces) p.update?.(dt, time, night);
+      if (!cam) return;
+      for (const r of roofs) {
+        const dx = cam.x - r.x, dz = cam.z - r.z;
+        const lx = dx * r.c - dz * r.s, lz = dx * r.s + dz * r.c;
+        r.obj.visible = !(Math.abs(lx) < r.hw && Math.abs(lz) < r.hd && cam.y < r.top);
+      }
+    },
   };
 }
 

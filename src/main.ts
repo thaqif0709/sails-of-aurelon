@@ -856,7 +856,7 @@ function frame(now: number) {
 
   // World look.
   islands.update(t, dt, look, sunDir);
-  town.update(dt, t, look.lanterns);
+  town.update(dt, t, look.lanterns, camera.position);
   const night = sunDir.y < -0.02;
   const lightDir = night ? moonDir : sunDir;
   const focus = playing ? player.world : myShip.group.position;

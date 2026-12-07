@@ -199,7 +199,7 @@ function buildTavern(): HubPiece {
       const y = h.y0 - 0.14;
       main.bb(h.a0 - 0.1, h.a1 + 0.1, y - 0.3, y, 0.1, 0.46, main.jit(C.wood, 0.05), m);
       main.bb(h.a0 - 0.04, h.a1 + 0.04, y - 0.02, y + 0.1, 0.14, 0.42, main.jit(C.leaf, 0.08), m);
-      const n = Math.max(3, Math.round(w / 0.36));
+      const n = Math.max(3, Math.round(w / 0.45));
       for (let k = 0; k < n; k++) {
         const a = h.a0 + ((k + 0.5) / n) * w + main.r(-0.05, 0.05);
         const s = main.r(0.15, 0.22);
@@ -272,19 +272,18 @@ function buildTavern(): HubPiece {
     beam(f, -0.14, 0.14, EAVE, RIDGE - 0.3);
     for (const s of [-1, 1]) {
       beam(f, s * 3 - 0.12, s * 3 + 0.12, EAVE, 9.0);
-      brace(f, s * 0.14, 9.3, s * 2.2, 10.1, 0.2);
-      brace(f, s * 3.1, 7.6, s * 5.0, 6.5, 0.2);
+      brace(f, s * 0.14, 8.9, s * 2.9, 6.6, 0.2);
     }
   }
   // Round attic window in the west gable.
   {
     const g = new THREE.CylinderGeometry(0.62, 0.62, 0.36, 8);
     g.rotateZ(Math.PI / 2);
-    glass.add(g, C.glass, mat4(-HX + 0.15, 7.75, 1.5));
+    glass.add(g, C.glass, mat4(-HX + 0.15, 10.3, 0));
     const t = new THREE.TorusGeometry(0.66, 0.1, 4, 8);
     t.rotateY(Math.PI / 2);
-    main.add(t, C.timberDark, mat4(-HX - 0.04, 7.75, 1.5));
-    main.bb(-0.66, 0.66, 7.71, 7.79, -0.05, 0.05, C.timberDark, mat4(-HX - 0.02, 0, 1.5, 0, Math.PI / 2));
+    main.add(t, C.timberDark, mat4(-HX - 0.04, 10.3, 0));
+    main.bb(-0.66, 0.66, 10.26, 10.34, -0.05, 0.05, C.timberDark, mat4(-HX - 0.02, 0, 0, 0, Math.PI / 2));
   }
   // Door frame and the two leaves, propped open into the hall.
   for (const s of [-1, 1]) beam(FACE.front, Math.min(s * 1.2, s * 1.5), Math.max(s * 1.2, s * 1.5), 0, 3.0, C.timberDark, 0.16);
@@ -307,7 +306,7 @@ function buildTavern(): HubPiece {
   // ───────────────────────── floors ─────────────────────────
   const IX = HX - WT, IZ = HZ - WT;
   {
-    const n = 19, w = (2 * IZ) / n;
+    const n = 13, w = (2 * IZ) / n;
     for (let k = 0; k < n; k++) main.bb(-IX, IX, 0, FLOOR, -IZ + k * w, -IZ + (k + 1) * w, main.jit(C.plank, 0.09));
     main.bb(DOOR.a0, DOOR.a1, 0, FLOOR, IZ, HZ + 0.02, C.timberDark); // threshold
     plat(-IX, IX, -IZ, HZ + 0.1, FLOOR);
@@ -350,7 +349,7 @@ function buildTavern(): HubPiece {
       for (const e of [-1, 1]) roof.bb(e * OVX - 0.1, e * OVX + 0.1, -0.22, 0.34, 0, slopeLen + 0.05, C.timberDark, S);
       for (let k = 0; k < K; k++) {
         const km = new THREE.Matrix4().multiplyMatrices(S, mat4(0, 0.13, k * L, -0.085));
-        const n = 9, w = (2 * OVX - 0.16) / n, half = k % 2 === 1;
+        const n = 7, w = (2 * OVX - 0.16) / n, half = k % 2 === 1;
         for (let j = 0; j < (half ? n + 1 : n); j++) {
           let x0 = -OVX + 0.08 + (half ? j - 0.5 : j) * w, x1 = x0 + w;
           x0 = Math.max(x0, -OVX + 0.08); x1 = Math.min(x1, OVX - 0.08);
@@ -468,7 +467,7 @@ function buildTavern(): HubPiece {
     // Railing with posts rising to the tie beam.
     const rz0 = STAIR_Z1, rz1 = IZ;
     main.bb(GAL_X - 0.07, GAL_X + 0.07, GAL + 1.0, GAL + 1.1, rz0, rz1, C.woodLight);
-    for (let z = rz0 + 0.3; z < rz1 - 0.1; z += 0.6) main.bb(GAL_X - 0.04, GAL_X + 0.04, GAL, GAL + 1.0, z - 0.04, z + 0.04, C.wood);
+    for (let z = rz0 + 0.3; z < rz1 - 0.1; z += 0.85) main.bb(GAL_X - 0.04, GAL_X + 0.04, GAL, GAL + 1.0, z - 0.04, z + 0.04, C.wood);
     for (const z of [rz0, -1.1, 2.3, rz1 - 0.12]) main.bb(GAL_X - 0.1, GAL_X + 0.1, GAL, 6.3, z - 0.1, z + 0.1, main.jit(C.timber, 0.04));
     solid(GAL_X - 0.08, GAL_X + 0.08, rz0, rz1, GAL - 0.1, GAL + 1.2);
 
@@ -500,13 +499,13 @@ function buildTavern(): HubPiece {
   const cHoop = new THREE.Color(C.iron), cTop = new THREE.Color(C.woodLight);
   const cPaper = new THREE.Color(C.paper), cRed = new THREE.Color(C.red);
   function barrel(x: number, y: number, z: number, s = 1, lying: THREE.Matrix4 | null = null, collide = true) {
-    const g = new THREE.LatheGeometry(barrelProfile, 8);
+    const g = new THREE.LatheGeometry(barrelProfile, 6);
     const tint = main.jit(C.wood, 0.08);
     const m = lying ?? mat4(x, y, z, 0, main.r(0, 1));
     const sm = new THREE.Matrix4().multiplyMatrices(m, new THREE.Matrix4().makeScale(s, s, s));
     main.add(g, (px, py, pz) => (Math.hypot(px, pz) < 0.2 && (py < 0.01 || py > 0.99) ? cTop : tint), sm);
     for (const hy of [0.2, 0.8]) {
-      const h = new THREE.CylinderGeometry(0.41, 0.41, 0.07, 8, 1, true);
+      const h = new THREE.CylinderGeometry(0.41, 0.41, 0.07, 6, 1, true);
       h.translate(0, hy, 0);
       main.add(h, cHoop, sm);
     }
@@ -586,7 +585,7 @@ function buildTavern(): HubPiece {
     const BOTTLES = ['#3f7a4a', '#7a3f2a', '#c9a13a', '#2f5f7a', '#8a2f3a', '#d8d2c0'];
     for (const y of [1.75, 2.4, 3.05]) {
       main.bb(sx0, sx1 + 0.03, y - 0.07, y, sz0, sz1, C.wood);
-      for (let z = sz0 + 0.22; z < sz1 - 0.15; z += main.r(0.24, 0.42)) {
+      for (let z = sz0 + 0.22; z < sz1 - 0.15; z += main.r(0.3, 0.5)) {
         const h = main.r(0.26, 0.42), w = main.r(0.1, 0.15);
         main.bb(sx0 + 0.16, sx0 + 0.16 + w, y, y + h, z - w / 2, z + w / 2, BOTTLES[Math.floor(main.r() * BOTTLES.length)]);
       }
@@ -771,12 +770,12 @@ function buildTavern(): HubPiece {
   const SMOKE = new THREE.Vector3(HX + 0.2, RIDGE + 2.2, 0);
 
   // Warm light: the hearth and the chandelier indoors, one lamp over the porch at night.
-  const fireLight = new THREE.PointLight('#ff9a4a', 30, 16, 1.6);
-  fireLight.position.set(IX - 1.5, 1.5, 0);
-  const roomLight = new THREE.PointLight('#ffd27a', 30, 18, 1.5);
+  const fireLight = new THREE.PointLight('#ff9a4a', 30, 7.5, 1.6);
+  fireLight.position.set(IX - 2.6, 1.5, 0);
+  const roomLight = new THREE.PointLight('#ffd27a', 30, 10, 1.5);
   roomLight.position.set(0.4, 4.3, 0.4);
-  const porchLight = new THREE.PointLight('#ffd27a', 0, 12, 1.6);
-  porchLight.position.set(0, 2.9, HZ + 1.3);
+  const porchLight = new THREE.PointLight('#ffd27a', 0, 7, 1.6);
+  porchLight.position.set(0, 2.4, HZ + 1.6);
   group.add(fireLight, roomLight, porchLight);
 
   const glassDay = new THREE.Color('#5f8496'), glassNight = new THREE.Color('#ffcf70');
@@ -803,7 +802,7 @@ function buildTavern(): HubPiece {
         f.rotation.y = time * (1.2 + k * 0.4);
         f.rotation.z = 0.08 * a;
       }
-      fireLight.intensity = (22 + 14 * n) * (0.82 + 0.3 * flick);
+      fireLight.intensity = (14 + 20 * n) * (0.82 + 0.3 * flick);
       roomLight.intensity = 14 + 30 * n;
       porchLight.intensity = 26 * n;
       // Smoke: puffs rise, swell, drift and thin out.
