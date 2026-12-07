@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../../render/materials';
 import { paint } from '../../../entities/creatures';
+import { glowMaterial, glowSprite, lightPool } from '../glow';
 import type { HubKit, HubPiece } from '../types';
 
 /**
@@ -400,6 +401,11 @@ function buildTavern(): HubPiece {
     main.box(1.0, 0.18, 0.18, xi - 0.5, FLOOR + 0.2, -0.1, C.timber, 0, Math.PI / 2 - 0.3, 0);
     main.box(0.9, 0.18, 0.18, xi - 0.5, FLOOR + 0.36, 0, C.timberDark, 0.2, Math.PI / 2, 0);
     glow.box(0.5, 0.08, 0.9, xi - 0.5, FLOOR + 0.1, 0, C.ember);
+    // Glowing coals heaped round the logs.
+    for (let k = 0; k < 14; k++) {
+      const s2 = 0.07 + R() * 0.07;
+      glow.box(s2, s2 * 0.7, s2, xi - 0.75 + R() * 0.5, FLOOR + 0.1 + s2 * 0.3, (R() - 0.5) * 1.0, k % 3 ? C.ember : '#ffb040', R() * 3, R() * 3, 0);
+    }
     // Things on the mantel and a ship's wheel above it.
     main.cyl(0.1, 0.13, 0.3, 5, xi - 0.6, 2.82, -1.4, C.brass);
     main.cyl(0.07, 0.12, 0.42, 5, xi - 0.6, 2.82, 1.3, C.teal);
@@ -741,22 +747,55 @@ function buildTavern(): HubPiece {
   vane.position.set(VANE_X, VANE_Y, 0);
   group.add(vane);
 
-  // Fire: three flame tongues in the hearth.
-  const flames: THREE.Mesh[] = [];
-  const FLAME = [
-    { x: 0, z: 0, r: 0.34, h: 1.0, lo: '#ff6a1a', hi: '#ffb030' },
-    { x: 0.12, z: -0.32, r: 0.24, h: 0.72, lo: '#ff7a1a', hi: '#ffc840' },
-    { x: -0.12, z: 0.22, r: 0.2, h: 0.62, lo: '#ffb030', hi: '#fff0a0' },
-  ];
-  for (const f of FLAME) {
-    const g = new THREE.ConeGeometry(f.r, f.h, 5);
-    g.translate(0, f.h / 2, 0);
-    const lo = new THREE.Color(f.lo), hi = new THREE.Color(f.hi);
-    const m = new THREE.Mesh(paint(g, (_x, y) => (y > f.h * 0.5 ? hi : lo)), matFire);
-    m.position.set(IX - 0.55 + f.x, FLOOR + 0.3, f.z);
-    flames.push(m);
+  // Fire: tongues of flame that lick up, sway and die back, each relit somewhere new on the
+  // logs; a hot white-yellow core inside the bigger ones; sparks drifting up the flue; and
+  // a soft glow filling the hearth.
+  const FIRE_X = IX - 0.55, FIRE_Y = FLOOR + 0.24;
+  const tongueGeo = (h: number, r: number, cols: string[]) => {
+    const g = new THREE.ConeGeometry(r, h, 5, 3);
+    g.translate(0, h / 2, 0);
+    // Bulge low, pinch high: a flame, not a spike.
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const t = pos.getY(i) / h, k = 1 + 0.35 * Math.sin(Math.min(1, t * 1.6) * Math.PI);
+      pos.setX(i, pos.getX(i) * k); pos.setZ(i, pos.getZ(i) * k);
+    }
+    g.computeVertexNormals();
+    const c = cols.map((q) => new THREE.Color(q));
+    return paint(g, (_x, y) => c[Math.min(c.length - 1, Math.floor((y / h) * c.length))]);
+  };
+  const OUTER = tongueGeo(1, 0.2, ['#c8300c', '#ff5a14', '#ff8a1e', '#ffb43a']);
+  const INNER = tongueGeo(1, 0.11, ['#ffb020', '#ffd860', '#fff2b0']);
+  interface Tongue { m: THREE.Mesh; core: THREE.Mesh | null; size: number; rate: number; off: number }
+  const tongues: Tongue[] = [];
+  for (let k = 0; k < 11; k++) {
+    const size = k < 3 ? 1.0 - k * 0.12 : 0.35 + R() * 0.4;
+    const m = new THREE.Mesh(OUTER, matFire);
+    let core: THREE.Mesh | null = null;
+    if (size > 0.6) { core = new THREE.Mesh(INNER, matFire); core.scale.set(1, 0.7, 1); m.add(core); }
+    tongues.push({ m, core, size, rate: 0.9 + R() * 0.9, off: R() });
     group.add(m);
   }
+  const sparkGeo = new THREE.BoxGeometry(0.035, 0.035, 0.035);
+  const matSpark = new THREE.MeshBasicMaterial({ color: '#ffd070', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sparks: { m: THREE.Mesh; rate: number; off: number; dx: number; dz: number }[] = [];
+  for (let k = 0; k < 14; k++) {
+    const m = new THREE.Mesh(sparkGeo, matSpark);
+    sparks.push({ m, rate: 0.35 + R() * 0.4, off: R(), dx: (R() - 0.5) * 0.5, dz: (R() - 0.5) * 0.8 });
+    group.add(m);
+  }
+  const matHearthGlow = glowMaterial('#ff8a2a');
+  const hearthGlow = glowSprite(matHearthGlow, 2.6);
+  hearthGlow.position.set(FIRE_X + 0.1, FIRE_Y + 0.55, 0);
+  const emberPool = lightPool('#ff6a1a', 3.2);
+  emberPool.mesh.position.set(FIRE_X - 0.3, FLOOR + 0.16, 0);
+  group.add(hearthGlow, emberPool.mesh);
+  /** A tongue's place for its n-th life: anywhere along the log pile. */
+  const spotOf = (k: number, n: number) => {
+    const h = Math.sin(k * 127.1 + n * 311.7) * 43758.5453, u = h - Math.floor(h);
+    const h2 = Math.sin(k * 269.5 + n * 183.3) * 43758.5453, v = h2 - Math.floor(h2);
+    return { x: (u - 0.5) * 0.38, z: (v - 0.5) * (k < 3 ? 0.5 : 0.85) };
+  };
   // Smoke puffs from the chimney pots.
   const puffs: THREE.Mesh[] = [];
   const puffGeo = paint(new THREE.IcosahedronGeometry(0.5, 0), new THREE.Color('#ffffff'));
@@ -794,14 +833,29 @@ function buildTavern(): HubPiece {
       // Windows warm up as it gets dark; lanterns breathe.
       matGlass.color.copy(glassDay).lerp(glassNight, n).multiplyScalar(1 - 0.05 * flick * n);
       matGlow.color.copy(glowDay).lerp(glowNight, n).multiplyScalar(0.94 + 0.06 * flick);
-      // Fire.
-      for (let k = 0; k < flames.length; k++) {
-        const f = flames[k];
-        const a = Math.sin(time * (10 + k * 3.1) + k * 2.1), b = Math.sin(time * (17.3 + k * 2.3) + k);
-        f.scale.set(1 + 0.12 * b, 1 + 0.22 * a + 0.1 * b, 1 - 0.12 * b);
-        f.rotation.y = time * (1.2 + k * 0.4);
-        f.rotation.z = 0.08 * a;
+      // Fire: each tongue grows, sways and shrinks away, then starts again elsewhere.
+      for (let k = 0; k < tongues.length; k++) {
+        const t = tongues[k];
+        const life = time * t.rate + t.off, n = Math.floor(life), ph = life - n;
+        const at = spotOf(k, n);
+        const grow = Math.sin(Math.PI * Math.min(1, ph * 1.15)) ** 0.7;
+        const h = t.size * (0.25 + 0.75 * grow) * (1 + 0.15 * Math.sin(time * 19 + k));
+        const w = t.size * (0.7 + 0.5 * grow);
+        t.m.position.set(FIRE_X + at.x, FIRE_Y, at.z);
+        t.m.scale.set(Math.max(0.01, w), Math.max(0.01, h), Math.max(0.01, w));
+        t.m.rotation.set(Math.sin(time * 3.3 + k * 1.7) * 0.18 * ph, time * (0.8 + k * 0.13), Math.sin(time * 4.1 + k) * 0.22 * ph - 0.12);
       }
+      for (let k = 0; k < sparks.length; k++) {
+        const sp = sparks[k];
+        const life = time * sp.rate + sp.off, ph = life - Math.floor(life);
+        const lap = Math.floor(life);
+        const side = Math.sin(lap * 91.3 + k * 7.7);
+        sp.m.position.set(FIRE_X + sp.dx * ph + Math.sin(time * 5 + k * 3) * 0.06 * ph + side * 0.12, FIRE_Y + 0.2 + ph * 2.3, sp.dz * (0.3 + ph) + Math.cos(time * 4 + k) * 0.08 * ph);
+        sp.m.scale.setScalar(Math.max(0.01, (1 - ph) * (ph < 0.08 ? ph / 0.08 : 1) * (0.6 + 0.6 * ((k * 7) % 3) / 2)));
+        sp.m.rotation.set(time * 3 + k, time * 2, 0);
+      }
+      matHearthGlow.opacity = (0.5 + 0.25 * n) * (0.8 + 0.3 * flick);
+      emberPool.mat.opacity = (0.35 + 0.2 * n) * (0.85 + 0.25 * flick);
       fireLight.intensity = (14 + 20 * n) * (0.82 + 0.3 * flick);
       roomLight.intensity = 14 + 30 * n;
       porchLight.intensity = 26 * n;

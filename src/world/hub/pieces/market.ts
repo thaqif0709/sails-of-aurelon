@@ -22,6 +22,8 @@ const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
 const WIN = new THREE.MeshBasicMaterial({ color: '#40566a' });
 /** Soft additive halo around lamps, only visible at night. */
 const HALO = glowMaterial('#ffd27a');
+/** Warm light on the ground under shop lanterns. */
+const SHOP_POOL = lightPool('#ffc070', 5.5);
 
 const WIN_DAY = new THREE.Color('#40566a'), WIN_NIGHT = new THREE.Color('#ffcf7a');
 
@@ -30,6 +32,7 @@ function setNight(night: number, time: number): void {
   GLOW.color.setScalar(0.8 + 0.2 * n + n * 0.04 * Math.sin(time * 7.3));
   WIN.color.copy(WIN_DAY).lerp(WIN_NIGHT, n);
   HALO.opacity = n * (0.5 + 0.06 * Math.sin(time * 5.1));
+  SHOP_POOL.mat.opacity = n * (0.28 + 0.03 * Math.sin(time * 6.3));
 }
 
 // ───────────────────────── palette ─────────────────────────
@@ -145,7 +148,7 @@ function flipped(src: THREE.BufferGeometry): THREE.BufferGeometry {
 function makePiece(w: number, d: number, meshes: (THREE.Object3D | null)[]): HubPiece {
   const group = new THREE.Group();
   for (const m of meshes) if (m) group.add(m);
-  return { group, solids: [], circles: [], platforms: [], spots: [], footprint: { w, d } };
+  return { group, solids: [], circles: [], platforms: [], spots: [], footprint: { w, d }, lanterns: [] };
 }
 
 // ───────────────────────── animated instances ─────────────────────────
@@ -377,6 +380,16 @@ function stallBase(awn: string, awnDark: string, icon: (g: Geo) => void): Stall 
   g.box(WOOD_D, 0.12, 1.75, 0.12, -2.3, 3.3, 1.8).box(WOOD_D, 1.35, 0.09, 0.09, -1.7, 4.08, 1.8);
   g.limb(WOOD_D, -2.3, 3.55, 1.8, -1.85, 4.05, 1.8, 0.035);
   sign(g, -1.6, 3.48, 1.8, awn, icon);
+  // two lanterns hung from the front beam, to shop by after dark
+  for (const sx of [-1.55, 1.55]) {
+    g.box(IRON, 0.02, 0.18, 0.02, sx, 2.24, 1.8);
+    lantern(g, glow, sx, 2.0, 1.8, 0.14);
+    const h = glowSprite(HALO, 2.2); h.position.set(sx, 2.0, 1.8); p.group.add(h);
+    p.lanterns!.push({ x: sx, y: 2.0, z: 1.8 });
+  }
+  const pool = new THREE.Mesh(SHOP_POOL.mesh.geometry, SHOP_POOL.mat);
+  pool.scale.set(6.5, 1, 4.5); pool.position.set(0, 0.03, 2.1); pool.renderOrder = 1;
+  p.group.add(pool);
 
   p.solids.push({ x: 0, z: 1.3, w: 4.8, d: 0.92, rot: 0, y0: 0, y1: CT + 0.05 });
   p.solids.push({ x: 0, z: -1.78, w: 4.8, d: 0.3, rot: 0, y0: 0, y1: 2.4 });
@@ -681,6 +694,7 @@ function stallTea(): HubPiece {
   const steam = instances(PUFF_GEO, 8, '#f4f4f0');
   const halo = glowSprite(HALO, 1.5);
   halo.position.set(0.85, 2.36, 0.75);
+  p.lanterns!.push({ x: 0.85, y: 2.36, z: 0.75 });
   for (const m of [g.mesh(MAT), glow.mesh(GLOW), steam, halo]) if (m) p.group.add(m);
   p.solids.push({ x: 0, z: 0.3, w: 3.3, d: 1.5, rot: 0, y0: 0, y1: 1.15 });
   p.circles.push({ x: 0, z: -0.1, r: 0.1, y0: 0, y1: 4.9 }, { x: 1.5, z: -1.3, r: 0.25, y0: 0, y1: 0.55 });

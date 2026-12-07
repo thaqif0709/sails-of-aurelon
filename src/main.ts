@@ -955,7 +955,7 @@ function frame(now: number) {
     let dy = want - c.root.rotation.y;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     c.root.rotation.y += dy * Math.min(1, dt * 2.5);
-    c.animate(dt, { speed: 0, fiddle: fiddling });
+    c.animate(dt, { speed: 0, fiddle: fiddling, talk: k.sayT > 0 && !fiddling ? 1 : 0 });
     if (fiddling) aimBow(c.root);
   }
   folk.update(dt, clock, player.world, camera.position);

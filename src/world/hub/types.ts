@@ -25,6 +25,8 @@ export interface HubPiece {
   update?(dt: number, time: number, night: number): void;
   /** For a lamp: how lit it is (0..1), set by whoever lights it. Unset: it follows night. */
   light?: number;
+  /** Lanterns that shine at night (local space), so the town can give them real light. */
+  lanterns?: { x: number; y: number; z: number }[];
 }
 
 /** A module of pieces: default-export one of these from src/world/hub/pieces/<name>.ts. */

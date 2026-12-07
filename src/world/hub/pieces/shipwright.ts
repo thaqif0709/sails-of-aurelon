@@ -783,6 +783,7 @@ function build(): HubPiece {
 
   const glowDay = new THREE.Color(GLOW).multiplyScalar(0.72), glowNight = new THREE.Color('#fff0b0');
   return {
+    lanterns: haloAt.map(([x, y, z]) => ({ x, y, z })),
     group, solids, circles, platforms, spots,
     footprint: { w: W, d: D },
     update(_dt, time, night) {

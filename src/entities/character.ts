@@ -40,6 +40,9 @@ export class Character {
   private head = new THREE.Group();
   private hatGroup = new THREE.Group();
   private walkPhase = 0;
+  /** Own clock for idle motion, started at a random point so a crowd doesn't move in step. */
+  private idleT = Math.random() * 100;
+  private idleSeed = Math.random() * 10;
   look: CharacterLook;
 
   constructor(look: CharacterLook = DEFAULT_LOOK) {
@@ -178,7 +181,7 @@ export class Character {
   }
 
   /** Simple procedural animation. speed in units/s. */
-  animate(dt: number, opts: { speed: number; airborne?: boolean; swimming?: boolean; steering?: number; wave?: number; sit?: boolean; carry?: boolean; fiddle?: boolean; pole?: boolean; rod?: boolean }) {
+  animate(dt: number, opts: { speed: number; airborne?: boolean; swimming?: boolean; steering?: number; wave?: number; sit?: boolean; carry?: boolean; fiddle?: boolean; pole?: boolean; rod?: boolean; talk?: number; drink?: boolean }) {
     const sp = Math.min(opts.speed, 6);
     this.walkPhase += dt * (3 + sp * 2.2);
     const swing = Math.min(1, sp / 3) * 0.7;
@@ -225,6 +228,52 @@ export class Character {
     if (opts.wave) {
       this.armR.rotation.x = Math.PI;
       this.armR.rotation.z = Math.sin(this.walkPhase * 4) * 0.3;
+    }
+    this.idle(dt, opts, sp);
+  }
+
+  /**
+   * Standing or sitting still: breathe, shift weight, look about. talk > 0.5 is talking
+   * (hands going, head bobbing); 0 < talk <= 0.5 is listening (the odd nod); drink raises a mug.
+   */
+  private idle(dt: number, opts: { airborne?: boolean; swimming?: boolean; steering?: number; wave?: number; sit?: boolean; carry?: boolean; fiddle?: boolean; pole?: boolean; rod?: boolean; talk?: number; drink?: boolean }, sp: number) {
+    this.head.rotation.x = 0;
+    this.head.rotation.y = 0;
+    this.body.rotation.z = 0;
+    if (sp > 0.15 || opts.airborne || opts.swimming || opts.steering !== undefined || opts.wave) return;
+    const t = (this.idleT += dt), s = this.idleSeed;
+    const busy = opts.carry || opts.pole || opts.rod || opts.fiddle;
+    // Breathing, and (standing) a slow shift of weight from foot to foot.
+    this.body.position.y += Math.sin(t * 1.7 + s) * 0.012;
+    if (!opts.sit) this.body.rotation.z = Math.sin(t * 0.45 + s) * 0.03;
+    if (!busy) {
+      this.armL.rotation.z = -0.07 - 0.03 * Math.sin(t * 1.7 + s);
+      this.armR.rotation.z = 0.07 + 0.03 * Math.sin(t * 1.7 + s);
+      if (!opts.sit) { this.armL.rotation.x = 0.05 * Math.sin(t * 0.6 + s); this.armR.rotation.x = 0.05 * Math.sin(t * 0.7 + s + 1); }
+    }
+    // Looking about: two slow waves, so the glances don't repeat.
+    const look = Math.sin(t * 0.31 + s) + 0.6 * Math.sin(t * 0.73 + s * 2.3);
+    this.head.rotation.y = (opts.fiddle ? 0.15 : 0.32) * look;
+    this.head.rotation.x = 0.06 * Math.sin(t * 0.4 + s * 1.7);
+    const talk = opts.talk ?? 0;
+    if (talk > 0.5 && !busy) {
+      // Hands that explain, a head that bobs along.
+      const g = Math.max(0, Math.sin(t * 0.9 + s)) ** 0.5;
+      this.armR.rotation.x = (opts.sit ? 0.7 : 0.35) + g * (0.55 + 0.25 * Math.sin(t * 4.3 + s));
+      this.armR.rotation.z = 0.25 + 0.15 * Math.sin(t * 3.1);
+      this.armL.rotation.x = (opts.sit ? 0.6 : 0.2) + g * 0.35 * Math.max(0, Math.sin(t * 2.6 + 1));
+      this.armL.rotation.z = -0.2;
+      this.head.rotation.x = 0.06 * Math.sin(t * 6.5) - 0.04;
+      this.head.rotation.y *= 0.3;
+    } else if (talk > 0) {
+      // Listening: nods now and then.
+      this.head.rotation.y *= 0.25;
+      this.head.rotation.x = Math.max(0, Math.sin(t * 0.8 + s)) ** 6 * 0.25 * (0.5 + 0.5 * Math.sin(t * 7));
+    }
+    if (opts.drink) {
+      this.armR.rotation.x = 2.2;
+      this.armR.rotation.z = 0.45;
+      this.head.rotation.x = -0.3;
     }
   }
 

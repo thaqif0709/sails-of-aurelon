@@ -674,7 +674,9 @@ export class Folk {
       root.position.set(x, sit && seg.poi.y !== undefined ? seg.poi.y : ground(x, z), z);
       p.yaw = turn(p.yaw, seg.poi.facing, dt * 4);
       root.rotation.y = p.yaw;
-      p.c.animate(dt, { speed: 0, sit, pole: !!p.pole && t - seg.t0 < 2200 });
+      // A chat is two spots side by side in the list: they take turns to talk.
+      const talk = seg.poi.kind === 'chat' ? ((Math.floor(t / 3800 + hash(Math.floor(t / 3800), 5) * 0.4) + this.pois.indexOf(seg.poi)) % 2 === 0 ? 1 : 0.3) : 0;
+      p.c.animate(dt, { speed: 0, sit, pole: !!p.pole && t - seg.t0 < 2200, talk });
       if (p.pole) p.pole.rotation.x = t - seg.t0 < 2200 ? -1.1 : -0.25;
     } else {
       const x = seg.ax + (seg.bx - seg.ax) * f, z = seg.az + (seg.bz - seg.az) * f;
@@ -769,7 +771,11 @@ export class Folk {
       if (!p.c.root.visible) return;
       p.c.root.position.copy(spot.pos);
       p.c.root.rotation.y = spot.facing;
-      p.c.animate(dt, { speed: 0, sit: true });
+      // Round a table they take turns to talk, listen, and drink.
+      const turn = Math.floor(clock / 4200);
+      const talk = hash(k, turn, 13) < 0.4 ? 1 : 0.3;
+      const drink = (clock / 1000 + k * 3.7) % 13 < 1.8;
+      p.c.animate(dt, { speed: 0, sit: true, talk, drink });
     });
 
     for (const gull of this.gulls) gull.update(dt, you);
