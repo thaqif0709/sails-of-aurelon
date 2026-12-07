@@ -1692,6 +1692,10 @@ const satchelEl = $('satchel');
 const vitalsEl = $('vitals');
 const healthBar = $('health-bar');
 const airBar = $('air-bar');
+const dashBar = $('dash-bar'), threatEl = $('threat'), dangerEl = $('danger');
+const threatV = new THREE.Vector3();
+player.onDodge = () => feed('Dodged!', 'gold');
+player.onDash = () => audio.sfx('dive');
 const hullBar = $('hull-bar');
 let buffTick = 0, liveBuffs = -1;
 function renderBuffs() {
@@ -1757,6 +1761,29 @@ function updateHud(dt: number, dayT: number) {
     renderBuffs();
   }
   healthBar.style.width = `${player.health}%`;
+  {
+    // The dash meter shows only in the water; the arrow points at a hunting monster off-screen.
+    const wet = player.mode === 'swim' || player.mode === 'dive';
+    dashBar.parentElement!.classList.toggle('on', wet);
+    dashBar.style.width = `${(1 - player.dashCd / 1.6) * 100}%`;
+    dashBar.classList.toggle('ready', player.dashCd <= 0);
+    const th = playing ? monsters.threat(player.world) : null;
+    let show = false;
+    if (th) {
+      threatV.copy(th).project(camera);
+      const behind = threatV.z > 1;
+      if (behind || Math.abs(threatV.x) > 0.92 || Math.abs(threatV.y) > 0.92) {
+        let dx = threatV.x, dy = threatV.y;
+        if (behind) { dx = -dx; dy = -dy; }
+        const l = Math.hypot(dx, dy) || 1, k = 0.86 / Math.max(Math.abs(dx / l), Math.abs(dy / l));
+        const x = (0.5 + (dx / l) * k * 0.5) * innerWidth, y = (0.5 - (dy / l) * k * 0.5) * innerHeight;
+        threatEl.style.transform = `translate(${x - 14}px, ${y - 15}px) rotate(${Math.atan2(dx, dy)}rad)`;
+        show = true;
+      }
+    }
+    threatEl.classList.toggle('on', show);
+    dangerEl.classList.toggle('on', playing && monsters.inDanger());
+  }
   airBar.style.width = `${(player.oxygen / player.maxOxygen) * 100}%`;
   airBar.parentElement!.classList.toggle('low', player.oxygen < player.maxOxygen * 0.25);
   depthEl.textContent = diving ? `Depth ${player.depth.toFixed(0)} m · safe to ${player.maxDepth} m` : '';

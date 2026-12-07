@@ -256,6 +256,17 @@ button.primary:hover { background: #c87526; }
 #vitals .hull.hidden { display: none; }
 #buffs { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
 #buffs span { padding: 2px 7px; border-radius: 4px; font-family: 'Silkscreen', monospace; font-size: 11px; background: rgba(200, 140, 50, 0.55); color: #fff6e0; }
+#vitals .vbar.dash { height: 4px; opacity: 0; transition: opacity .3s; }
+#vitals .vbar.dash.on { opacity: 1; }
+#dash-bar { background: #fff3d0; transition: none !important; }
+#dash-bar.ready { background: #ffd24a; }
+/* An arrow at the screen's edge toward a monster you can't see. */
+#threat { position: absolute; left: 0; top: 0; width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent; border-bottom: 30px solid #ff5a3a; filter: drop-shadow(0 0 0 #000) drop-shadow(2px 2px 0 rgba(0,0,0,.6)); opacity: 0; pointer-events: none; transition: opacity .2s; }
+#threat.on { opacity: .9; }
+#danger { position: absolute; top: 41%; left: 0; right: 0; text-align: center; font-family: 'Silkscreen', monospace; font-size: 16px; color: #fff3d0; text-shadow: 2px 2px 0 #7a1a10; opacity: 0; pointer-events: none; white-space: nowrap; }
+#danger small { font-size: 10px; opacity: .85; margin-left: 8px; }
+#danger.on { opacity: 1; animation: tip-pulse .2s infinite alternate; }
+#hud:has(#danger.on)::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 4px rgba(255,90,58,.8), inset 0 0 60px rgba(255,90,58,.35); pointer-events: none; }
 #air-bar { background: repeating-linear-gradient(90deg, #8fe3ff 0 10px, #5fc0ea 10px 12px); }
 #vitals .air.low div { background: #ff9a4a; animation: tip-pulse .4s infinite alternate; }
 #depth { text-align: center; font-family: 'Silkscreen', monospace; font-size: 12px; text-shadow: 2px 2px 0 rgba(0,0,0,.6); }

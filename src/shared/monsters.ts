@@ -17,7 +17,8 @@ export const POSE_LIST: Pose[] = ['idle', 'move', 'tell', 'attack', 'hurt', 'dea
 export interface Prey { id: number; x: number; y: number; z: number; inWater: boolean; onShip?: boolean }
 
 export type MonsterEvent =
-  | { e: 'tell'; mon: number; attack: string }
+  /** A wind-up: which attack, where it is aimed and at whom, so the game can mark the water. */
+  | { e: 'tell'; mon: number; attack: string; x: number; y: number; z: number; prey: number }
   | { e: 'hurt'; mon: number; prey: number; dmg: number }
   | { e: 'ram'; mon: number; prey: number; dmg: number }
   | { e: 'flare'; mon: number }
@@ -159,7 +160,7 @@ class Monster {
   get exposed() { return this.pose === 'hurt'; }
 }
 
-const ATTACKS: Record<string, Attack> = {
+export const ATTACKS: Record<string, Attack> = {
   // Knellbloom
   toll: { name: 'The Toll', tell: 1.1, act: 0.4, exposed: 2 },
   chimes: { name: 'Reaping Chimes', tell: 0.9, act: 1.8 },
@@ -370,7 +371,7 @@ export class MonsterPack {
     m.timer = m.attack.tell;
     // Most attacks follow their prey through the tell; the hammer and charge commit at once.
     m.aim = { x: t.x, y: t.y, z: t.z };
-    out.push({ e: 'tell', mon: m.id, attack: id });
+    out.push({ e: 'tell', mon: m.id, attack: id, x: r2(t.x), y: r2(t.y), z: r2(t.z), prey: t.id });
   }
 
   private recover(m: Monster) {

@@ -76,6 +76,7 @@ Ships wait in Tidehaven in the first free berth along the two piers, then at anc
 | Left click | Throw the harpoon (when the pointer is locked) |
 | Mouse | Look (click the game to lock the pointer) |
 | Wheel | Camera distance |
+| Shift (tap, in the water) | Dash: a quick burst the way you are swimming. Blows that land mid-dash miss you. 1.6 s to recover; costs a little air when diving |
 | F | First or third person. Scrolling all the way in also switches to first person; scrolling out leaves it |
 | Right mouse | Spyglass |
 | G | Wave |
@@ -142,7 +143,7 @@ Five great monsters haunt the sea. Each is meant for a crew of three or four, an
 | **Wreckback**, the Galleon That Walks | The sand beside the Sorrowmere wreck, about 25 m down | Keel Hammer smashes where you stood (then its claw is stuck); Silt Broadside hits everyone close; Splinter Charge runs a straight lane. |
 | **Hushveil**, the Ink Abbot | Mid-water in the deep east of Lantern Cay; it follows divers up and down | Ink Shroud: a stinging, blinding cloud 12 m across for three seconds (swim straight out), then it hangs spent for 2.5 s. Votive Grasp: two long arms snap shut where you were. Hood Bolt: it jets straight through where you were. |
 
-Every attack has a warning: the monster's name and the attack's name flash on screen, and the monster winds up for about a second. Get clear then. After some attacks the monster is **exposed** (its health bar turns gold) and strikes do double damage. Everyone who struck a monster gets its three trophies when it dies; the curio dealer in Tidehaven buys them. A slain monster returns after five minutes.
+Where an attack will land is drawn in the water as it winds up: a red cage round the monster, a cage where it is aimed, or a lane it will come down. While you are inside one the screen's edge glows and tells you to get clear. A red arrow at the edge of the screen points at a hunting monster you can't see. Every attack has a warning: the monster's name and the attack's name flash on screen, and the monster winds up for about a second. Get clear then. After some attacks the monster is **exposed** (its health bar turns gold) and strikes do double damage. Everyone who struck a monster gets its three trophies when it dies; the curio dealer in Tidehaven buys them. A slain monster returns after five minutes.
 
 ### URL options (for testing)
 

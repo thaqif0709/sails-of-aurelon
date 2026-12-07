@@ -49,6 +49,15 @@ export class Player {
   // Diving and vitals.
   health = 100;
   oxygen = 30;
+  /** The dash: a burst through the water that attacks pass through. Seconds left of each. */
+  dashT = 0;
+  dashCd = 0;
+  dodgeT = 0;
+  private dashVel = new THREE.Vector3();
+  /** Called when a blow misses because you dashed through it. */
+  onDodge: (() => void) | null = null;
+  /** Called when a dash begins. */
+  onDash: (() => void) | null = null;
   maxOxygen = 30;
   maxDepth = 12;
   depth = 0;
@@ -123,6 +132,9 @@ export class Player {
 
   update(dt: number, input: Input, time: number, ships: ShipRef[], camera: THREE.PerspectiveCamera) {
     this.hint = '';
+    this.dashCd = Math.max(0, this.dashCd - dt);
+    this.dodgeT = Math.max(0, this.dodgeT - dt);
+    if (this.dashT > 0) { this.dashT -= dt; this.dashVel.multiplyScalar(Math.max(0, 1 - dt * 3)); }
     // Camera look.
     const sens = this.zoom ? 0.0009 : 0.0024;
     this.camYaw -= input.mouseDX * sens;
@@ -314,6 +326,11 @@ export class Player {
       this.speed = mv.length() * spd;
       p.x += mv.x * spd * dt;
       p.z += mv.y * spd * dt;
+      if (this.dashTap(input)) {
+        const l = mv.length();
+        this.dash(l > 0.1 ? mv.x / l : -Math.sin(this.yaw), 0, l > 0.1 ? mv.y / l : -Math.cos(this.yaw));
+      }
+      if (this.dashT > 0) { p.x += this.dashVel.x * dt; p.z += this.dashVel.z * dt; }
       resolve(p, p.y);
       p.y = heightAt(p.x, p.z, time) - 1.15;
       if (mv.lengthSq() > 0.01) this.faceToward(Math.atan2(-mv.x, -mv.y), dt, 7);
@@ -340,7 +357,7 @@ export class Player {
       if (near) {
         this.hint = near.mine ? 'E  climb aboard your ship' : 'E  climb aboard';
         if (input.tap('KeyE')) this.boardFromWorld(near);
-      } else if (!this.hint) this.hint = 'C / Ctrl  dive · Shift  swim faster';
+      } else if (!this.hint) this.hint = 'C / Ctrl  dive · Shift  swim faster (tap to dash)';
       return;
     }
 
@@ -357,7 +374,14 @@ export class Player {
       this.diveVel.lerp(v.multiplyScalar(spd), Math.min(1, dt * 4));
       // Gentle buoyancy when idle.
       if (v.lengthSq() < 0.01) this.diveVel.y += 0.25 * dt;
+      if (this.dashTap(input)) {
+        // Burst the way you are swimming, or the way you are looking if you are still.
+        const d = v.lengthSq() > 0.01 ? v.clone().normalize() : new THREE.Vector3(-Math.sin(yaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), -Math.cos(yaw) * Math.cos(this.camPitch));
+        this.dash(d.x, d.y, d.z);
+        this.oxygen = Math.max(0, this.oxygen - 1.5);
+      }
       p.addScaledVector(this.diveVel, dt);
+      if (this.dashT > 0) p.addScaledVector(this.dashVel, dt);
       resolve(p, p.y, 0.45, 1.2);
       this.speed = this.diveVel.length();
       if (Math.hypot(this.diveVel.x, this.diveVel.z) > 0.3) this.faceToward(Math.atan2(-this.diveVel.x, -this.diveVel.z), dt, 6);
@@ -371,7 +395,7 @@ export class Player {
       this.depth = Math.max(0, water - p.y);
       this.hint = this.depth > this.maxDepth
         ? 'Too deep! The pressure is crushing you. Swim up.'
-        : this.oxygen < 6 ? 'Out of breath! Swim up (Space).' : 'Space  swim up · C / Ctrl  swim down';
+        : this.oxygen < 6 ? 'Out of breath! Swim up (Space).' : 'Space  swim up · C / Ctrl  swim down · tap Shift  dash';
       return;
     }
 
@@ -424,9 +448,23 @@ export class Player {
     return false;
   }
 
+  private dashTap(input: Input) {
+    return this.dashCd <= 0 && (input.tap('ShiftLeft') || input.tap('ShiftRight'));
+  }
+
+  private dash(x: number, y: number, z: number) {
+    this.dashVel.set(x, y, z).multiplyScalar(24);
+    this.dashT = 0.36;
+    this.dodgeT = 0.45;
+    this.dashCd = 1.6;
+    this.onDash?.();
+  }
+
   hurt(amount: number, flash = true) {
     // Safe harbours: nothing can hurt you there.
     if (this.down || safeAt(this.world.x, this.world.z)) return;
+    // A blow that lands mid-dash passes through. (Drowning and pressure don't.)
+    if (flash && this.dodgeT > 0) { this.onDodge?.(); return; }
     this.health = Math.max(0, this.health - amount);
     this.sinceHurt = 0;
     if (flash) this.hurtFlash = 1;
