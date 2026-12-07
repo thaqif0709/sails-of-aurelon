@@ -101,6 +101,19 @@ Every voyage starts in Tidehaven's harbour, west of Dawnwatch. It is the meeting
 - **Hunting:** fish school around the reefs, Shellback crabs scuttle on beaches, and Fangfin sharks patrol deeper water. A Fangfin shudders and its eyes glow red just before it lunges, so that is your moment to get clear or strike. It takes several hits, and it fights harder when wounded.
 - **Marrow's stall** stands in Dawnwatch village, by the dock. He buys anything (for less than Tidehaven's specialists) and sells the same gear as the outfitter.
 
+### Sea monsters
+
+Four great monsters haunt the sea. Each is meant for a crew of three or four, and the whole sea fights the same one: the sea server runs them like the sharks.
+
+| Monster | Where | How it fights |
+| --- | --- | --- |
+| **Knellbloom**, the Drowned Bell | Mid-water beside the Merry Widow wreck, about 14 m down | The Toll: a stinging ring out to 15 m (dive below the rim to dodge), then its heart is bared. Reaping Chimes: a spinning sweep at bell height; right under the bell is safe. |
+| **Gallowmane**, the Wake-Weaver | The open channel between Dawnwatch, Palm Key and Lantern Cay, at the surface | Hunts ships as well as swimmers. Bellows Strike bites one sailor; Wake Noose coils the hull and crushes it; Fluke Scythe sweeps the deck. |
+| **Vesperwick**, the Drowned Beacon | The floor of the Saltglass Deep, 45 m down (you need the best pressure suit) | Tidal Gulp lunges 12 m at its prey; Stern Lash punishes anyone behind it; Snuff and Flare blinds everyone nearby. |
+| **Wreckback**, the Galleon That Walks | The sand beside the Sorrowmere wreck, about 25 m down | Keel Hammer smashes where you stood (then its claw is stuck); Silt Broadside hits everyone close; Splinter Charge runs a straight lane. |
+
+Every attack has a warning: the monster's name and the attack's name flash on screen, and the monster winds up for about a second. Get clear then. After some attacks the monster is **exposed** (its health bar turns gold) and strikes do double damage. Everyone who struck a monster gets its three trophies when it dies; the curio dealer in Tidehaven buys them. A slain monster returns after five minutes.
+
 ### URL options (for testing)
 
 - `?offline=1` skips the network and the account, and sails alone.
@@ -120,6 +133,7 @@ Open two browser windows with the same sea code. The HUD shows "2 sailors in thi
 - **Server:** `server/index.js` serves `dist/`, keeps a clock per sea, and relays player and ship states at 10 Hz. `server/accounts.js` handles accounts and saves under `/api`, and `server/store.js` stores them.
 - **Shared sharks:** the Fangfins' brains (`src/shared/sharks.ts`) run on the sea server, so everyone in a sea sees and fights the same shark. Harpoon hits go to the server, which checks them (in reach, not too fast, damage capped) and applies them for everyone. Everyone who struck a shark gets its tooth and fin. Offline, the game runs the same brains itself. The server runs these TypeScript files directly with Node's built-in type stripping (Node 22.18 or newer), and they share the terrain (`src/shared/terrain.ts`) and wreck sites (`src/shared/sites.ts`) with the game.
 - **Tidehaven** (`src/world/hub/`): each building is a piece in `pieces/*.ts` built in its own local space, with its colliders, floors and named spots (where keepers stand, where you press E). `town.ts` lays them out, registers their colliders and places the townsfolk; `src/game/shops.ts` says what each counter buys and sells. Run `npm run dev` and open `/hub.html` to look at the pieces on their own.
+- **Sea monsters:** the brains are in `src/shared/monsters.ts` (run by `server/monsters.js` online and by the game offline), the models in `src/entities/monsters/`, and `src/entities/monsters.ts` draws and smooths them. Run `npm run dev` and open `/monsters.html` to look at the models on their own.
 - **Ground and collisions:** walking height comes from the same height grid as the island meshes, so feet meet the visible ground. Huts, trees, rocks, ruins and the stall are solid, and the dock and altars are platforms you can stand on (`src/world/collide.ts`).
 
 ## Known limits of this build
