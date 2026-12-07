@@ -137,6 +137,12 @@ export class Player {
     return new THREE.Vector2(v.x * c + v.y * s, -v.x * s + v.y * c);
   }
 
+  /** Turn to face a new heading over a moment instead of snapping. rate: how fast, per second. */
+  private faceToward(target: number, dt: number, rate: number) {
+    const d = Math.atan2(Math.sin(target - this.yaw), Math.cos(target - this.yaw));
+    this.yaw += d * (1 - Math.exp(-rate * dt));
+  }
+
   private updateHelm(dt: number, input: Input, fwd: number, strafe: number) {
     const ship = this.ship!.ship;
     this.local.set(HELM_POS.x, HELM_POS.y, HELM_POS.z);
@@ -161,7 +167,7 @@ export class Player {
     const mv = this.moveVector(fwd, strafe);
     const spd = sprint ? 6.2 : 3.6;
     this.speed = mv.length() * spd;
-    if (mv.lengthSq() > 0.01 && !this.firstPerson) this.yaw = Math.atan2(-mv.x, -mv.y);
+    if (mv.lengthSq() > 0.01 && !this.firstPerson) this.faceToward(Math.atan2(-mv.x, -mv.y), dt, 14);
     if (this.firstPerson) this.yaw = this.camYaw;
 
     let nx = this.local.x + mv.x * spd * dt;
@@ -286,7 +292,7 @@ export class Player {
       p.z += mv.y * spd * dt;
       resolve(p, p.y);
       p.y = heightAt(p.x, p.z, time) - 1.15;
-      if (mv.lengthSq() > 0.01) this.yaw = Math.atan2(-mv.x, -mv.y);
+      if (mv.lengthSq() > 0.01) this.faceToward(Math.atan2(-mv.x, -mv.y), dt, 7);
       if (this.firstPerson) this.yaw = this.camYaw;
       const g = terrainHeight(p.x, p.z);
       if (g > heightAt(p.x, p.z, time) - 1.0) { this.mode = 'land'; p.y = g; return; }
@@ -331,7 +337,7 @@ export class Player {
       p.addScaledVector(this.diveVel, dt);
       resolve(p, p.y, 0.45, 1.2);
       this.speed = this.diveVel.length();
-      if (Math.hypot(this.diveVel.x, this.diveVel.z) > 0.3) this.yaw = Math.atan2(-this.diveVel.x, -this.diveVel.z);
+      if (Math.hypot(this.diveVel.x, this.diveVel.z) > 0.3) this.faceToward(Math.atan2(-this.diveVel.x, -this.diveVel.z), dt, 6);
       if (this.firstPerson) this.yaw = this.camYaw;
       const g = terrainHeight(p.x, p.z);
       if (p.y < g + 0.35) { p.y = g + 0.35; this.diveVel.y = Math.max(0, this.diveVel.y); }
@@ -355,7 +361,7 @@ export class Player {
     const ng = this.groundAt(nx, nz, p.y);
     if (ng - here < 1.1 * spd * dt + 0.35) { p.x = nx; p.z = nz; }
     resolve(p, p.y);
-    if (mv.lengthSq() > 0.01) this.yaw = Math.atan2(-mv.x, -mv.y);
+    if (mv.lengthSq() > 0.01) this.faceToward(Math.atan2(-mv.x, -mv.y), dt, 14);
     if (this.firstPerson) this.yaw = this.camYaw;
     const g = this.groundAt(p.x, p.z, p.y);
     if (input.tap('Space')) { this.mode = 'air'; this.vel.set(mv.x * spd, 7, mv.y * spd); p.y = g + 0.05; return; }

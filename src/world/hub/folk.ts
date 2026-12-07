@@ -277,7 +277,7 @@ export const KEEPERS: Record<string, KeeperInfo> = {
 
 // ───────────────────────── the town's people ─────────────────────────
 
-interface Person { c: Character; crate?: THREE.Mesh; rod?: THREE.Object3D; pole?: THREE.Object3D; yaw: number; last: THREE.Vector3; dx: number; dz: number }
+interface Person { c: Character; crate?: THREE.Mesh; rod?: THREE.Object3D; pole?: THREE.Object3D; yaw: number; last: THREE.Vector3 }
 
 export interface FolkOptions { dayMs: number; spots: TownSpot[] }
 
@@ -304,7 +304,6 @@ export class Folk {
   private lastRushIdx = NaN;
   /** When the lamplighter lights each lamp this evening (sea clock ms). */
   private lampAt: number[] = [];
-  private you = new THREE.Vector3(1e9, 0, 1e9);
 
   constructor(opts: FolkOptions) {
     this.dayMs = opts.dayMs;
@@ -315,7 +314,7 @@ export class Folk {
       c.bake();
       c.root.visible = false;
       this.group.add(c.root);
-      return { c, yaw: 0, last: new THREE.Vector3(), dx: 0, dz: 0 };
+      return { c, yaw: 0, last: new THREE.Vector3() };
     };
     for (let i = 0; i < WALKERS; i++) { this.walkers.push(person(i)); this.plans.push({ s: NaN, plan: null }); }
 
@@ -644,30 +643,7 @@ export class Folk {
     return Math.max(night, Math.min(1, 0.6 + (clock - at) / 1500));
   }
 
-  /** Step out of the local player's way. A nudge you see on your own screen only. */
-  private dodge(p: Person, x: number, z: number, dt: number, hx: number, hz: number): [number, number] {
-    const you = this.you;
-    const ux = x - you.x, uz = z - you.z;
-    const d = Math.hypot(ux, uz);
-    let tx = 0, tz = 0;
-    if (d < 1.9 && d > 1e-3 && Math.abs(you.y - ground(x, z)) < 1.6) {
-      const k = Math.min(0.9, (1.9 - d) * 0.8);
-      const hl = Math.hypot(hx, hz);
-      if (hl > 1e-3) {
-        // Walking: sidestep to whichever side you're not on.
-        const nx = -hz / hl, nz = hx / hl;
-        const side = ux * nx + uz * nz >= 0 ? 1 : -1;
-        tx = nx * side * k + (ux / d) * k * 0.3;
-        tz = nz * side * k + (uz / d) * k * 0.3;
-      } else { tx = (ux / d) * k * 0.7; tz = (uz / d) * k * 0.7; }
-      if (blocked(x + tx, z + tz)) { tx = 0; tz = 0; }
-    }
-    const f = Math.min(1, dt * 5);
-    p.dx += (tx - p.dx) * f; p.dz += (tz - p.dz) * f;
-    return [x + p.dx, z + p.dz];
-  }
-
-  /** Keep the local player from walking through anyone: push them out of a person's way. */
+  /** Townsfolk are solid: keep the local player from walking through anyone. They don't budge. */
   pushOut(pos: THREE.Vector3) {
     if (!this.group.visible) return;
     const R = 0.6;
@@ -694,16 +670,14 @@ export class Folk {
     const root = p.c.root;
     if (seg.poi) {
       const sit = seg.poi.kind === 'seat';
-      let x = sit ? seg.poi.sx! : seg.ax + (seg.jx ?? 0), z = sit ? seg.poi.sz! : seg.az + (seg.jz ?? 0);
-      if (!sit) [x, z] = this.dodge(p, x, z, dt, 0, 0);
+      const x = sit ? seg.poi.sx! : seg.ax + (seg.jx ?? 0), z = sit ? seg.poi.sz! : seg.az + (seg.jz ?? 0);
       root.position.set(x, sit && seg.poi.y !== undefined ? seg.poi.y : ground(x, z), z);
       p.yaw = turn(p.yaw, seg.poi.facing, dt * 4);
       root.rotation.y = p.yaw;
       p.c.animate(dt, { speed: 0, sit, pole: !!p.pole && t - seg.t0 < 2200 });
       if (p.pole) p.pole.rotation.x = t - seg.t0 < 2200 ? -1.1 : -0.25;
     } else {
-      let x = seg.ax + (seg.bx - seg.ax) * f, z = seg.az + (seg.bz - seg.az) * f;
-      [x, z] = this.dodge(p, x, z, dt, seg.bx - seg.ax, seg.bz - seg.az);
+      const x = seg.ax + (seg.bx - seg.ax) * f, z = seg.az + (seg.bz - seg.az) * f;
       root.position.set(x, ground(x, z), z);
       p.yaw = turn(p.yaw, yawTo(seg.bx - seg.ax, seg.bz - seg.az), dt * 8);
       root.rotation.y = p.yaw;
@@ -719,7 +693,6 @@ export class Folk {
    */
   update(dt: number, clock: number, you: THREE.Vector3, eye: THREE.Vector3) {
     const dT = this.dT(clock);
-    this.you.copy(you);
     const hubD = Math.hypot(eye.x - HUB.x, eye.z - HUB.z);
     const awake = hubD < HUB.r * 2.2;
     this.group.visible = awake;
