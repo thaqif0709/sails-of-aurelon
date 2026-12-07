@@ -22,6 +22,13 @@ const makers: Record<string, () => HubPiece> = Object.assign({}, ...kits.map((k)
 /** Yaw that turns a piece's front (+Z) to face the point (tx, tz) from (x, z). */
 const faceTo = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
 
+/** Lamp posts (hub-local x, z): where the lanes meet the square, down the harbour street, along the quay. */
+export const HAVEN_LAMPS: [number, number][] = [
+  [-22.5, 5.5], [-13.5, -19.5], [9.5, -22.5], [22.5, -6.5], [21.5, 14], [1.5, 22.5], [-10.5, 21.5],
+  [-14.6, 36], [-9.4, 46.5], [-37.5, 62], [-17, 62], [3.5, 62], [-48.5, 55.5], [12, 55.5],
+  [-36, -18.8], [-49, -24.6], [40, 7.6], [-7.6, -36], [24.5, 22.5],
+];
+
 /** alt: a piece to stand in while the one named by id hasn't been delivered. */
 interface Place { id: string; alt?: string; x: number; z: number; rot: number }
 
@@ -38,12 +45,7 @@ const LAYOUT: Place[] = (() => {
   // The tavern, the shipwright, the chapel, the houses along the lanes, the warehouses on the quay.
   for (const l of HAVEN_LOTS) L.push({ id: l.id, alt: l.alt, x: l.x, z: l.z, rot: l.rot });
   // Lamps where the lanes meet the square, down the harbour street and along the quay.
-  const lamps: [number, number][] = [
-    [-22.5, 5.5], [-13.5, -19.5], [9.5, -22.5], [22.5, -6.5], [21.5, 14], [1.5, 22.5], [-10.5, 21.5],
-    [-14.6, 36], [-9.4, 46.5], [-37.5, 62], [-17, 62], [3.5, 62], [-48.5, 55.5], [12, 55.5],
-    [-36, -18.8], [-49, -24.6], [40, 7.6], [-7.6, -36], [24.5, 22.5],
-  ];
-  for (const [x, z] of lamps) L.push({ id: 'lamppost', x, z, rot: 0 });
+  for (const [x, z] of HAVEN_LAMPS) L.push({ id: 'lamppost', x, z, rot: 0 });
   for (const [x, z, r] of [[-33.5, 56, 0.4], [10.5, 58.5, -0.8], [-30, 10.5, 1.2], [19, 31, 2.2]]) L.push({ id: 'crates', x, z, rot: r });
   return L;
 })();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { toonMaterial } from '../render/materials';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const SKIN = ['#f3d2b4', '#e0ac84', '#c68a62', '#9a6440', '#6e4428', '#4a2e1c'];
 export const HAIR = ['#2a1e16', '#5a3a1e', '#a86a2a', '#d8b46a', '#b84a2a', '#d8d8d0', '#3a3a5a'];
@@ -25,6 +26,8 @@ export function randomLook(): CharacterLook {
 }
 
 const mat = (hex: string) => toonMaterial({ color: hex });
+let bakedMat: THREE.MeshToonMaterial | null = null;
+const baked = () => (bakedMat ??= toonMaterial({ vertexColors: true }));
 
 /** A chunky low-poly pirate, about 1.8 units tall, feet at the origin, facing -z. */
 export class Character {
@@ -140,8 +143,42 @@ export class Character {
     }
   }
 
+  /**
+   * Merge each moving part's boxes into one vertex-coloured mesh: 5 draw calls instead of
+   * about 20. For crowds; a baked character can't change its look.
+   */
+  bake() {
+    const parts = [this.body, this.legL, this.legR, this.armL, this.armR];
+    const limbs = new Set<THREE.Object3D>(parts.slice(1));
+    const shared = baked();
+    for (const g of parts) {
+      g.updateMatrixWorld(true);
+      const inv = g.matrixWorld.clone().invert();
+      const geos: THREE.BufferGeometry[] = [];
+      const drop: THREE.Mesh[] = [];
+      g.traverse((o) => {
+        if (o === g || !(o instanceof THREE.Mesh)) return;
+        for (let a = o.parent; a && a !== g; a = a.parent) if (limbs.has(a)) return;
+        if (limbs.has(o)) return;
+        const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone());
+        geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+        const c = (o.material as THREE.MeshToonMaterial).color;
+        const n = geo.attributes.position.count;
+        const col = new Float32Array(n * 3);
+        for (let k = 0; k < n; k++) { col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; }
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        for (const name of Object.keys(geo.attributes)) if (!['position', 'normal', 'color'].includes(name)) geo.deleteAttribute(name);
+        geos.push(geo);
+        drop.push(o);
+      });
+      for (const m of drop) m.parent!.remove(m);
+      if (geos.length) g.add(new THREE.Mesh(mergeGeometries(geos)!, shared));
+    }
+    // The head's group is empty now; keep it for nodding.
+  }
+
   /** Simple procedural animation. speed in units/s. */
-  animate(dt: number, opts: { speed: number; airborne?: boolean; swimming?: boolean; steering?: number; wave?: number }) {
+  animate(dt: number, opts: { speed: number; airborne?: boolean; swimming?: boolean; steering?: number; wave?: number; sit?: boolean; carry?: boolean; fiddle?: boolean; pole?: boolean; rod?: boolean }) {
     const sp = Math.min(opts.speed, 6);
     this.walkPhase += dt * (3 + sp * 2.2);
     const swing = Math.min(1, sp / 3) * 0.7;
@@ -163,9 +200,28 @@ export class Character {
     this.armL.rotation.z = 0;
     this.armR.rotation.z = 0;
     if (opts.steering !== undefined) {
-      this.armL.rotation.x = -1.2 + opts.steering * 0.3;
-      this.armR.rotation.x = -1.2 - opts.steering * 0.3;
+      // Both hands forward on the wheel's rim; turning lifts one and drops the other.
+      this.armL.rotation.x = 1.35 + opts.steering * 0.35;
+      this.armR.rotation.x = 1.35 - opts.steering * 0.35;
+      this.armL.rotation.z = -0.18;
+      this.armR.rotation.z = 0.18;
+      this.legL.rotation.x = this.legR.rotation.x = 0;
     }
+    if (opts.sit) {
+      // Root at the seat's height: hips on it, shins hanging over the edge.
+      this.body.position.y = -0.78;
+      this.legL.rotation.x = this.legR.rotation.x = 1.45;
+      this.armL.rotation.x = this.armR.rotation.x = 0.5;
+    }
+    if (opts.carry) { this.armL.rotation.x = this.armR.rotation.x = 1.35; this.armL.rotation.z = -0.25; this.armR.rotation.z = 0.25; }
+    if (opts.pole) { this.armR.rotation.x = 2.5; }
+    if (opts.rod) { this.armL.rotation.x = this.armR.rotation.x = 1.0; }
+    if (opts.fiddle) {
+      // Fiddle under the chin, bow arm sawing.
+      this.armL.rotation.x = 1.9; this.armL.rotation.z = -0.5;
+      this.armR.rotation.x = 1.3; this.armR.rotation.z = 0.6 + Math.sin(this.walkPhase * 2.2) * 0.35;
+      this.head.rotation.z = 0.25;
+    } else this.head.rotation.z = 0;
     if (opts.wave) {
       this.armR.rotation.x = Math.PI;
       this.armR.rotation.z = Math.sin(this.walkPhase * 4) * 0.3;

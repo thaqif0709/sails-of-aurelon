@@ -162,6 +162,19 @@ export class Monsters {
     return { name: s.name, title: s.title, hp: best.hp, max: s.hp, exposed: best.exposed };
   }
 
+  /** The nearest monster still alive, wherever it is: for the barkeep's rumours. */
+  rumour(at: THREE.Vector3): { name: string; title: string; dx: number; dz: number; dist: number } | null {
+    let best: MonsterView | null = null, bd = Infinity;
+    for (const v of this.views) {
+      if (!v.visible || v.pose === 'dead') continue;
+      const d = Math.hypot(v.pos.x - at.x, v.pos.z - at.z);
+      if (d < bd) { bd = d; best = v; }
+    }
+    if (!best) return null;
+    const s = SPECS[best.kind];
+    return { name: s.name, title: s.title, dx: best.pos.x - at.x, dz: best.pos.z - at.z, dist: bd };
+  }
+
   update(dt: number, time: number, me: { pos: THREE.Vector3; inWater: boolean; onShip: boolean }, eye: THREE.Vector3) {
     const now = performance.now();
     if (!this.hooks.online()) {

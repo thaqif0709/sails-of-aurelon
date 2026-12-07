@@ -4,7 +4,10 @@ import { PixelPipeline } from './render/pixel';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { floraUniforms } from './world/flora';
-import { buildTown } from './world/hub/town';
+import { buildTown, type TownSpot } from './world/hub/town';
+import { HAVEN_LOTS } from './shared/terrain';
+import { Folk, KEEPERS, RUSH_TEXT } from './world/hub/folk';
+import { bardPlaying, tuneAt, TUNE_MS } from './world/hub/tune';
 import { buildIslands, ISLANDS, VILLAGE, HUB, nearestIsland, terrainHeight, safeAt } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
@@ -528,16 +531,45 @@ marrow.root.rotation.y = 0.35 + Math.PI;
 scene.add(marrow.root);
 addCircle(TRADER.x, TRADER.z, 0.5, TRADER.y - 1, TRADER.y + 2);
 
-// Tidehaven's townsfolk, one at each 'npc:' spot the buildings mark.
+// Tidehaven's keepers, one at each 'npc:' spot the buildings mark. A spot's facing is the
+// model's yaw (0 looks toward -Z), so they face their counters.
 const townsfolk = town.spots.filter((sp) => sp.id.startsWith('npc:')).map((sp, k) => {
   const r = (n: number, salt: number) => (k * 7 + salt * 13 + sp.id.length) % n;
   const c = new Character({ skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(9, 4), pants: r(9, 5), sash: r(9, 6), hat: r(5, 7), hatColor: r(9, 8) });
   c.root.position.copy(sp.pos);
-  c.root.rotation.y = sp.facing + Math.PI; // the model's front is +Z
+  c.root.rotation.y = sp.facing;
   scene.add(c.root);
   addCircle(sp.pos.x, sp.pos.z, 0.45, sp.pos.y - 1, sp.pos.y + 2);
-  return { c, spot: sp };
+  const info = KEEPERS[`${sp.piece}/${sp.id}`];
+  // A speech bubble with their name, shown when you walk up to them.
+  const bubble = document.createElement('div');
+  bubble.className = 'speech hidden';
+  labelLayer.appendChild(bubble);
+  return { c, spot: sp, info, bubble, near: false, sayT: 0 };
 });
+const bardSpot = town.spots.find((sp) => sp.id === 'npc:bard');
+const tavernLot = HAVEN_LOTS.find((l) => l.id === 'tavern')!;
+
+// Strollers, dockhands, the fisher, the lamplighter, the tavern crowd and the rushes, all
+// worked out from the shared sea clock so everyone sees the same town.
+const folk = new Folk({ dayMs, spots: town.spots });
+scene.add(folk.group);
+folk.onRush = (kind) => { if (safeAt(player.world.x, player.world.z)) feed(RUSH_TEXT[kind], 'new'); };
+
+const WINDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/** What a keeper says as you walk up. */
+function keeperLine(spot: TownSpot, info: { lines: string[] }, clock: number, dayT: number): string {
+  if (spot.id === 'npc:barkeep') {
+    const r = monsters.rumour(spot.pos);
+    if (!r) return 'Quiet seas. Every beast out there has been put down. For now.';
+    // -z is north on the chart.
+    const dir = WINDS[Math.round(((Math.atan2(r.dx, -r.dz) / (Math.PI * 2)) * 8 + 8)) % 8];
+    const far = r.dist < 400 ? 'not far' : r.dist < 900 ? 'a fair sail' : 'a long way';
+    return `Word is ${r.name}, ${r.title}, stirs ${far} ${dir} of here. Keep your harpoon close.`;
+  }
+  if (spot.id === 'npc:bard' && bardPlaying(clock, dayT)) return `This one's "${tuneAt(Math.floor(clock / TUNE_MS)).name}". Stamp along!`;
+  return info.lines[Math.floor(Math.random() * info.lines.length)];
+}
 
 // Reefs and rocks scrape the hull (not in a safe harbour); the shipwright mends it.
 myShip.onScrape = (speed) => damageHull(Math.round(speed * 2.5));
@@ -865,16 +897,38 @@ function frame(now: number) {
     marrow.root.rotation.y += dy * Math.min(1, dt * 3);
     marrow.animate(dt, { speed: 0, wave: near && player.world.distanceTo(marrow.root.position) > 5 ? 1 : 0 });
   }
-  // Townsfolk glance at sailors who come close.
-  for (const { c, spot } of townsfolk) {
+  // Keepers glance at sailors who come close, and say hello.
+  const bardOn = bardPlaying(clock, dayT);
+  for (const k of townsfolk) {
+    const { c, spot } = k;
     const d = player.world.distanceTo(spot.pos);
+    const close = playing && d < 5;
+    if (close && !k.near && k.info) {
+      k.bubble.innerHTML = `<b>${k.info.name}</b>${keeperLine(spot, k.info, clock, dayT)}`;
+      k.sayT = 7;
+    }
+    k.near = close;
+    k.sayT = close ? Math.max(k.sayT - dt, 0) : 0;
+    k.bubble.classList.toggle('hidden', k.sayT <= 0 || photo);
     if (d > 60) continue;
+    const fiddling = spot.id === 'npc:bard' && bardOn;
     const toYou = Math.atan2(-(player.world.x - spot.pos.x), -(player.world.z - spot.pos.z));
-    const want = (d < 6 ? toYou : spot.facing) + Math.PI;
+    const want = d < 6 && !fiddling ? toYou : spot.facing;
     let dy = want - c.root.rotation.y;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     c.root.rotation.y += dy * Math.min(1, dt * 2.5);
-    c.animate(dt, { speed: 0 });
+    c.animate(dt, { speed: 0, fiddle: fiddling });
+  }
+  folk.update(dt, clock, player.world, camera.position);
+  // The bard's jig: the same notes for everyone, louder the nearer you stand, muffled outside.
+  if (bardSpot) {
+    const c = Math.cos(tavernLot.rot), s = Math.sin(tavernLot.rot);
+    const dx = player.world.x - (HUB.x + tavernLot.x), dz = player.world.z - (HUB.z + tavernLot.z);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    const inside = Math.abs(lx) < tavernLot.w / 2 - 0.8 && Math.abs(lz) < tavernLot.d / 2 - 0.8;
+    const db = player.world.distanceTo(bardSpot.pos);
+    const level = inside ? Math.max(0.55, 1 - db / 25) : Math.max(0, 1 - db / 30) * 0.55;
+    audio.tavern(clock, bardOn, level, inside ? 0 : 0.85);
   }
   const inWater = playing && blackoutT <= 0 && (player.mode === 'swim' || player.mode === 'dive');
   creatures.update(dt, t, { pos: player.world, inWater }, camera.position);
@@ -1132,6 +1186,15 @@ function updateHud(dt: number, dayT: number) {
 
 function updateLabels() {
   const w = window.innerWidth, h = window.innerHeight;
+  for (const k of townsfolk) {
+    if (k.bubble.classList.contains('hidden')) continue;
+    tmp.copy(k.spot.pos);
+    tmp.y += 2.5;
+    tmp.project(camera);
+    if (tmp.z > 1) { k.bubble.classList.add('hidden'); continue; }
+    k.bubble.style.left = `${(tmp.x * 0.5 + 0.5) * w}px`;
+    k.bubble.style.top = `${(-tmp.y * 0.5 + 0.5) * h}px`;
+  }
   for (const r of remotes.values()) {
     if (!r.hasState || photo) { r.label.style.display = 'none'; continue; }
     tmp.copy(r.character.root.position);
@@ -1207,4 +1270,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town };
+(window as unknown as { soa: unknown }).soa = { player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs };

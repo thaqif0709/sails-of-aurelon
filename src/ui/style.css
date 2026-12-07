@@ -46,6 +46,22 @@ html, body {
   text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
   white-space: nowrap;
 }
+.speech {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  max-width: 260px;
+  padding: 7px 10px 8px;
+  border-radius: 10px;
+  background: rgba(250, 244, 228, 0.94);
+  color: #2a2018;
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+.speech b { display: block; font-family: 'Silkscreen', monospace; font-size: 10px; font-weight: 400; color: #8a4a2a; margin-bottom: 2px; }
+.speech::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-bottom: 0; border-top-color: rgba(250, 244, 228, 0.94); }
+.speech.hidden { display: none; }
 .name-tag.wave::after { content: ' o/'; color: var(--glow); }
 
 /* ── HUD ── */

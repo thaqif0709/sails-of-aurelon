@@ -1,3 +1,4 @@
+import { EIGHTH, TUNE_EIGHTHS, tuneAt } from '../world/hub/tune';
 /**
  * Sound of the sea, synthesized live with the Web Audio API: an adaptive folk score
  * (dulcimer, whistle, fiddle, pads, glass bells, frame drum and a quiet chip lead)
@@ -62,6 +63,13 @@ export class SeaAudio {
   ctx: AudioContext | null = null;
   private master!: GainNode;
   private musicBus!: GainNode;
+  /** Where instruments play into while the tavern bard is being scheduled. */
+  private dest: AudioNode | null = null;
+  private tavernBus: GainNode | null = null;
+  private tavernLp: BiquadFilterNode | null = null;
+  private tavernNext = -1;
+  /** How much the sea's own music gives way to the bard (0..1). */
+  private duck = 0;
   private ambBus!: GainNode;
   private reverb!: ConvolverNode;
   private reverbSend!: GainNode;
@@ -222,7 +230,7 @@ export class SeaAudio {
     this.windFilter.frequency.setTargetAtTime(600 + o.wind * 500 + Math.sin(o.time * 0.3) * 200, t, 0.5);
     this.surfGain.gain.setTargetAtTime(o.nearLand * 0.18 * (0.4 + 0.6 * swell), t, 0.4);
     this.lowpass.frequency.setTargetAtTime(o.underwater ? 550 : 14000, t, 0.08);
-    this.musicBus.gain.setTargetAtTime(o.underwater ? 0.35 : 0.55, t, 0.2);
+    this.musicBus.gain.setTargetAtTime((o.underwater ? 0.35 : 0.55) * (1 - this.duck * 0.85), t, 0.2);
 
     // One-shots.
     if (t > this.nextCreak && this.onShip) {
@@ -321,12 +329,62 @@ export class SeaAudio {
     }
   }
 
+  /**
+   * The bard's fiddle in the tavern. The tune comes from the shared sea clock (see
+   * world/hub/tune.ts), so everyone hears the same notes together; only how loud it is
+   * depends on where you stand. level 0..1 by distance, muffle 0..1 when walls are between.
+   */
+  tavern(clock: number, playing: boolean, level: number, muffle: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.tavernBus) {
+      this.tavernBus = ctx.createGain();
+      this.tavernBus.gain.value = 0;
+      this.tavernLp = ctx.createBiquadFilter();
+      this.tavernLp.type = 'lowpass';
+      this.tavernLp.frequency.value = 9000;
+      this.tavernBus.connect(this.tavernLp).connect(this.master);
+    }
+    const now = ctx.currentTime;
+    const on = playing && level > 0.01;
+    this.tavernBus.gain.setTargetAtTime(on ? level * 0.9 : 0, now, 0.25);
+    this.tavernLp!.frequency.setTargetAtTime(9000 - muffle * 8300, now, 0.2);
+    this.duck = on ? Math.min(1, level * 1.4) : 0;
+    if (!on) { this.tavernNext = -1; return; }
+    // Schedule every eighth that falls in the next 0.35 s, by the clock.
+    const first = Math.ceil(clock / EIGHTH);
+    if (this.tavernNext < first || this.tavernNext > first + 8) this.tavernNext = first;
+    const last = Math.floor((clock + 350) / EIGHTH);
+    this.dest = this.tavernBus;
+    for (let n = this.tavernNext; n <= last; n++) {
+      const when = now + (n * EIGHTH - clock) / 1000;
+      if (when < now - 0.01) continue;
+      const tune = tuneAt(Math.floor(n / TUNE_EIGHTHS));
+      const pos = ((n % TUNE_EIGHTHS) + TUNE_EIGHTHS) % TUNE_EIGHTHS;
+      const note = tune.mel[pos];
+      if (note > 0) {
+        let len = 1;
+        while (pos + len < TUNE_EIGHTHS && tune.mel[pos + len] === 0) len++;
+        const dur = (len * EIGHTH) / 1000 * 0.92;
+        const f = 440 * Math.pow(2, (note - 69) / 12);
+        this.fiddle(f, when, dur, pos % 3 === 0 ? 0.3 : 0.22);
+        // A sailor's tin whistle joins in for the B part.
+        if (pos >= TUNE_EIGHTHS / 2) this.whistle(f, when, dur, 0.07);
+      }
+      // Stamping feet on the big beats, a bass string on the bar.
+      if (pos % 3 === 0) this.drum(when, pos % 6 === 0 ? 0.32 : 0.16);
+      if (pos % 6 === 0) this.bass(440 * Math.pow(2, (tune.bass[Math.floor(pos / 6)] - 69) / 12), when, 0.9, 0.22);
+    }
+    this.dest = null;
+    this.tavernNext = last + 1;
+  }
+
   private out(node: AudioNode, pan: number, send: number) {
     const ctx = this.ctx!;
     const p = ctx.createStereoPanner();
     p.pan.value = pan;
     node.connect(p);
-    p.connect(this.musicBus);
+    p.connect(this.dest ?? this.musicBus);
     const s = ctx.createGain();
     s.gain.value = send;
     p.connect(s).connect(this.reverbSend);
