@@ -287,6 +287,8 @@ export class Folk {
   rush: RushKind | null = null;
   /** Called when a rush begins (main decides whether you are near enough to hear of it). */
   onRush: (kind: RushKind) => void = () => {};
+  /** Who is talking right now (for their murmuring), refreshed every update. */
+  readonly talkers: { key: object; pos: THREE.Vector3 }[] = [];
   private g = new Graph();
   private pois: Poi[] = [];
   private exits: Exit[] = [];
@@ -677,6 +679,7 @@ export class Folk {
       // A chat is two spots side by side in the list: they take turns to talk.
       const talk = seg.poi.kind === 'chat' ? ((Math.floor(t / 3800 + hash(Math.floor(t / 3800), 5) * 0.4) + this.pois.indexOf(seg.poi)) % 2 === 0 ? 1 : 0.3) : 0;
       p.c.animate(dt, { speed: 0, sit, pole: !!p.pole && t - seg.t0 < 2200, talk });
+      if (talk === 1) this.talkers.push({ key: p, pos: root.position });
       if (p.pole) p.pole.rotation.x = t - seg.t0 < 2200 ? -1.1 : -0.25;
     } else {
       const x = seg.ax + (seg.bx - seg.ax) * f, z = seg.az + (seg.bz - seg.az) * f;
@@ -695,6 +698,7 @@ export class Folk {
    */
   update(dt: number, clock: number, you: THREE.Vector3, eye: THREE.Vector3) {
     const dT = this.dT(clock);
+    this.talkers.length = 0;
     const hubD = Math.hypot(eye.x - HUB.x, eye.z - HUB.z);
     const awake = hubD < HUB.r * 2.2;
     this.group.visible = awake;
@@ -776,6 +780,7 @@ export class Folk {
       const talk = hash(k, turn, 13) < 0.4 ? 1 : 0.3;
       const drink = (clock / 1000 + k * 3.7) % 13 < 1.8;
       p.c.animate(dt, { speed: 0, sit: true, talk, drink });
+      if (talk === 1 && !drink) this.talkers.push({ key: p, pos: p.c.root.position });
     });
 
     for (const gull of this.gulls) gull.update(dt, you);

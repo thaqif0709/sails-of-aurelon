@@ -689,6 +689,85 @@ export class SeaAudio {
   }
 
   /** One-shot sounds for play. */
+  /**
+   * A murmured phrase in no language at all: a buzzy voice shaped into vowels by two
+   * formant filters, with soft consonant puffs, rising or falling at the end like a
+   * question or a statement. `pan` is -1 (left) to 1 (right), `level` 0..1, `muffle`
+   * 0..1 (distance or walls). Returns how long the phrase lasts, in seconds.
+   */
+  murmur(voice: { pitch: number; formant: number; pace: number }, pan: number, level: number, muffle: number): number {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || level < 0.01) return 1;
+    const VOWELS: [number, number][] = [[800, 1200], [420, 2000], [300, 2300], [520, 900], [360, 800], [650, 1650]];
+    const t0 = ctx.currentTime + 0.02;
+    const n = 3 + Math.floor(Math.random() * 6);
+    const question = Math.random() < 0.3;
+    // Out: voice -> two formants -> muffle -> pan -> level.
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    const amp = ctx.createGain();
+    amp.gain.value = 0;
+    const f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter();
+    f1.type = f2.type = 'bandpass';
+    f1.Q.value = 7; f2.Q.value = 9;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.55;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 5200 - muffle * 4400;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    const out = ctx.createGain();
+    out.gain.value = level * 0.5;
+    osc.connect(amp);
+    amp.connect(f1).connect(lp);
+    amp.connect(f2).connect(g2).connect(lp);
+    lp.connect(panner).connect(out).connect(this.ambBus);
+    const send = ctx.createGain();
+    send.gain.value = 0.08;
+    out.connect(send).connect(this.reverbSend);
+
+    osc.frequency.setValueAtTime(voice.pitch, t0);
+    f1.frequency.value = 600 * voice.formant;
+    f2.frequency.value = 1400 * voice.formant;
+    let t = t0;
+    for (let k = 0; k < n; k++) {
+      const dur = (0.08 + Math.random() * 0.09) / voice.pace;
+      const [a, b] = VOWELS[Math.floor(Math.random() * VOWELS.length)];
+      // Pitch: a gentle drift down through the phrase, a lift at the end of a question.
+      const end = k === n - 1;
+      const p = voice.pitch * (1 + 0.12 * (Math.random() - 0.5)) * (1 - 0.12 * (k / n)) * (end && question ? 1.35 : end ? 0.85 : 1);
+      osc.frequency.setTargetAtTime(p, t, 0.02);
+      f1.frequency.setTargetAtTime(a * voice.formant, t, 0.025);
+      f2.frequency.setTargetAtTime(b * voice.formant, t, 0.025);
+      const peak = 0.9 + Math.random() * 0.3;
+      amp.gain.setTargetAtTime(peak, t + 0.01, 0.015);
+      amp.gain.setTargetAtTime(0.05, t + dur * 0.75, 0.02);
+      // A consonant: a short breathy puff at the start of most syllables.
+      if (Math.random() < 0.7) {
+        const src = this.noiseSource();
+        const hf = ctx.createBiquadFilter();
+        hf.type = 'bandpass';
+        hf.frequency.value = (2500 + Math.random() * 3500) * voice.formant;
+        hf.Q.value = 1.5;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0, t);
+        ng.gain.linearRampToValueAtTime(0.25 + Math.random() * 0.2, t + 0.005);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+        src.connect(hf).connect(ng).connect(lp);
+        src.start(t, Math.random() * 3);
+        src.stop(t + 0.06);
+      }
+      t += dur;
+      if (!end && Math.random() < 0.2) { amp.gain.setTargetAtTime(0, t, 0.02); t += 0.07 + Math.random() * 0.08; } // a word break
+    }
+    amp.gain.setTargetAtTime(0, t, 0.03);
+    osc.start(t0);
+    osc.stop(t + 0.3);
+    osc.onended = () => { out.disconnect(); send.disconnect(); };
+    return t - t0;
+  }
+
   sfx(name: 'splash' | 'dive' | 'surface' | 'throw' | 'strike' | 'kill' | 'catch' | 'bite' | 'tell' | 'coin' | 'chest' | 'pearl' | 'hurt' | 'gasp' | 'buy' | 'bubble') {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime + 0.01;

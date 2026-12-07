@@ -1129,6 +1129,43 @@ function drawChart() {
   });
 }
 
+// Townsfolk murmur when they talk: no words, just the sound of a busy town. Each talker gets
+// a voice of their own the first time they speak; only the nearest few are heard.
+type Voice = { pitch: number; formant: number; pace: number };
+const voices = new WeakMap<object, Voice>();
+const nextPhrase = new WeakMap<object, number>();
+function voiceOf(key: object): Voice {
+  let v = voices.get(key);
+  if (!v) {
+    const high = Math.random() < 0.45;
+    v = { pitch: high ? 190 + Math.random() * 70 : 95 + Math.random() * 55, formant: high ? 1.1 + Math.random() * 0.12 : 0.9 + Math.random() * 0.1, pace: 0.85 + Math.random() * 0.35 };
+    voices.set(key, v);
+  }
+  return v;
+}
+const mumbleRight = new THREE.Vector3();
+/** Murmur for each of the nearest talkers whose last phrase has finished. */
+function mumble(talkers: { key: object; pos: THREE.Vector3 }[]) {
+  if (!playing) return;
+  const now = performance.now() / 1000;
+  mumbleRight.setFromMatrixColumn(camera.matrixWorld, 0);
+  const near = talkers
+    .map((tk) => ({ tk, d: tk.pos.distanceTo(player.world) }))
+    .filter((x) => x.d < 18)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 3);
+  for (const { tk, d } of near) {
+    if ((nextPhrase.get(tk.key) ?? 0) > now) continue;
+    tmpM.copy(tk.pos).sub(camera.position).normalize();
+    const pan = tmpM.dot(mumbleRight) * 0.8;
+    const level = Math.max(0, 1 - d / 18) ** 1.5;
+    const dur = audio.murmur(voiceOf(tk.key), pan, level, Math.min(1, d / 22));
+    nextPhrase.set(tk.key, now + dur + 0.35 + Math.random() * 1.1);
+  }
+}
+const tmpM = new THREE.Vector3();
+const keeperTalkers: { key: object; pos: THREE.Vector3 }[] = [];
+
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -1298,6 +1335,13 @@ function frame(now: number) {
   }
   updateHarbourmaster(dt);
   folk.update(dt, clock, player.world, camera.position);
+  // Keepers mutter along with their speech bubbles; Wenna and Marrow while they talk to you.
+  keeperTalkers.length = 0;
+  for (const k of townsfolk) if (k.sayT > 0 && !(k.spot.id === 'npc:bard' && bardOn)) keeperTalkers.push({ key: k, pos: k.spot.pos });
+  const speaker = talking() ? $('talk-who').textContent : '';
+  if (hmSayT > 0 || speaker === HARBOURMASTER) keeperTalkers.push({ key: harbourmaster, pos: HM_POS });
+  if (speaker === 'Marrow') keeperTalkers.push({ key: marrow, pos: marrow.root.position });
+  mumble([...keeperTalkers, ...folk.talkers]);
   if (player.mode === 'land') folk.pushOut(player.world);
   // Each lamp lights when the lamplighter reaches it.
   town.lamps.forEach((lamp, k) => { lamp.light = folk.lampLight(k, clock, look.lanterns); });
@@ -1654,4 +1698,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs, questEvent, openChart, myRef };
+(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs, questEvent, openChart, myRef, audio };
