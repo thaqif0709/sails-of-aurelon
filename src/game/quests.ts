@@ -35,6 +35,10 @@ export interface Chapter { title: string; objectives: Objective[] }
 
 export const HARBOURMASTER = 'Wenna Cole';
 
+/*
+ * Dialogue: short lines in plain words, one idea each. A line can show a key as [W] and
+ * pick out a name or a goal as *this*; the dialogue box draws them as a key cap and in gold.
+ */
 export const CHAPTERS: Chapter[] = [
   {
     title: 'A Berth in Tidehaven',
@@ -45,9 +49,10 @@ export const CHAPTERS: Chapter[] = [
         say: {
           who: HARBOURMASTER,
           lines: [
-            "There you are! Wenna Cole, harbourmaster. That sloop tied up at the end of my pier is yours now, papers signed and stamped.",
-            "A ship's no use without a trade. Old Marrow keeps a salvage stall at Dawnwatch, east along the coast. He owes me a favour; tell him I sent you.",
-            'Climb aboard, take the helm, raise the sail with W and steer with A and D. Keep the marker on your compass dead ahead and you can\'t miss him.',
+            "Ah, you made it! I'm *Wenna Cole*. I run this harbour, and everyone who sails from it goes in my book.",
+            "See that little sloop at the end of the pier? *She's yours.* Papers signed this morning.",
+            "A ship needs work, though. My old friend *Marrow* buys anything the sea gives up. He's at *Dawnwatch*, east along the coast.",
+            "Board her with [E], take the wheel with [E], raise the sail with [W] and steer with [A] and [D]. Follow the *gold diamond* on your compass.",
           ],
         },
       },
@@ -55,13 +60,13 @@ export const CHAPTERS: Chapter[] = [
       { text: 'Sail to Dawnwatch', target: 'dawnwatch', check: 'atDawnwatch', how: 'E at the wheel · W raise sail · A/D steer' },
       {
         text: 'Find Marrow at the Dawnwatch dock', target: 'marrow', on: 'talk:marrow',
-        how: 'Drop anchor by the beach (S lowers the sail), swim ashore and press E at his stall',
+        how: 'Lower the sail with S, swim ashore and press E at his stall',
         say: {
           who: 'Marrow',
           lines: [
-            "Wenna's new captain, eh? She always did like strays.",
-            "I buy what the sea gives up. Fish, shells, teeth, treasure, all of it. Let's see if you can land anything.",
-            'Take that harpoon of yours down to the reef off this beach. Click to throw it. Bring me three fish or crabs and I\'ll pay.',
+            "Wenna sent you? Ha. She always did collect strays.",
+            "I'm *Marrow*. Fish, shells, teeth, treasure... if the sea gave it up, I'll buy it.",
+            "First, show me you can catch something. Swim out to the *reef* and harpoon *three fish or crabs*. Aim, then click to throw.",
           ],
         },
       },
@@ -77,9 +82,9 @@ export const CHAPTERS: Chapter[] = [
         say: {
           who: 'Marrow',
           lines: [
-            "Not bad for a first go. Here's a little extra for your trouble.",
-            "But fish is pennies. The real money lies under the water. The Gullwing went down just off this beach, years back, and her hold's never quite empty.",
-            'Dive with C, mind your air, and bring me something shiny. A pearl from a clam will do, if the wreck scares you.',
+            "Not bad at all! Here's a little extra, for luck.",
+            "But fish only pay pennies. The *real money* is down below.",
+            "A ship called the *Gullwing* sank right off this beach. Dive with [C], watch your air, and bring me something that shines.",
           ],
         },
       },
@@ -96,9 +101,10 @@ export const CHAPTERS: Chapter[] = [
         say: {
           who: 'Marrow',
           lines: [
-            "Ha! You came back up, which is more than some.",
-            "Here, take my old pressure suit. It'll keep you whole down to thirty-odd metres, where the better wrecks are.",
-            "And this was wedged in the chest lid... a page from a captain's log, in old Aurelon script. Can't read it myself. Wenna collects this sort of thing. Take it back to Tidehaven.",
+            "You came back up! Most don't, the first time.",
+            "Take my old *diving suit*. It lets you go deeper, where the better wrecks are.",
+            "Oh, and this was stuck in the chest lid. A *page from a captain's log*, in old writing I can't read.",
+            "Wenna loves this sort of thing. Take it back to her in *Tidehaven*.",
           ],
         },
       },
@@ -118,9 +124,10 @@ export const CHAPTERS: Chapter[] = [
         say: {
           who: HARBOURMASTER,
           lines: [
-            'Marrow sent you with this? Let me see... oh. Oh, my.',
-            '"...the Shard still sings beneath the water. Seven bells, seven keys, and the Expanse shall drain." That\'s the hand of Captain Iselde Vane. Her ship vanished off the Shard of Aurelon a hundred years ago.',
-            "Nobody's ever found the rest of her log. But you've got a ship, a suit and a harpoon now. Here's a purse for the road, captain. Keep your eyes open out there.",
+            "A page from a log? Let me see... Oh. Oh, my.",
+            "This is *Captain Iselde Vane's* writing. She sailed off a hundred years ago and never came back.",
+            "Listen: *\"The sunken city still sings. Seven bells, seven keys, and the sea shall drain.\"*",
+            "Nobody has ever found the rest of her log. *Maybe you will.* Here's a purse for the road, captain.",
           ],
         },
       },

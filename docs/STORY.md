@@ -13,8 +13,7 @@ starter voyage is built yet. Names, numbers and beats are all open to change.
   golden star, and the ruins on the **Shard of Aurelon**.
 - **Captain Iselde Vane** sailed a century ago looking for the city's heart. Her ship
   vanished off the Shard. Her log is scattered through the wrecks.
-- Her riddle, from the first page (found in the starter voyage): *"the Shard still
-  sings beneath the water. Seven bells, seven keys, and the Expanse shall drain."*
+- Her riddle, from the first page (found in the starter voyage): *"The sunken city still sings. Seven bells, seven keys, and the sea shall drain."*
 
 ## Act I: The Vane Log
 
@@ -55,7 +54,7 @@ Monsters still respawn for trophies; the key drops only the first time.
 - Under the Shard of Aurelon, a sealed dome opens to seven keys. Inside: the city's
   heart, and Vane, still alive after a fashion, keeping it from waking.
 - A group event: the heart wakes, and the crew holds it off while the bells ring.
-- **The choice** (the riddle's "the Expanse shall drain"): restore the light and drain
+- **The choice** (the riddle's "the sea shall drain"): restore the light and drain
   the sea, or let it sleep. Per player, it decides the ending scene and a lasting mark:
   a title, a sail emblem, and which version of the Shard you see.
   (The shared world doesn't change for everyone, since seas are shared.)

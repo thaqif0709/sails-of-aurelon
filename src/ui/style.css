@@ -306,3 +306,8 @@ input[type=password] { display: block; width: 100%; padding: 7px 9px; font: inhe
 
 #minimap { position: absolute; top: 92px; right: 18px; width: 168px; height: 168px; border-radius: 50%; filter: drop-shadow(0 3px 0 rgba(0,0,0,.35)); pointer-events: none; }
 @media (max-height: 560px) { #minimap { width: 128px; height: 128px; } }
+#talk-line .w { opacity: 0; animation: talk-word .22s ease-out forwards; }
+#talk-line.shown .w { animation: none; opacity: 1; }
+#talk-line .hl { color: #b8761e; font-weight: 700; }
+#talk-line kbd { display: inline-block; min-width: 1.5em; padding: 0 5px; margin: 0 1px; border: 2px solid #6a4a2a; border-bottom-width: 3px; border-radius: 4px; background: #fff6e0; font-family: 'Silkscreen', monospace; font-size: 13px; line-height: 1.35; text-align: center; color: #3a2614; }
+@keyframes talk-word { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }

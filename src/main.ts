@@ -950,7 +950,7 @@ const CHECKS: Record<QuestCheck, () => boolean> = {
 
 // The dialogue box: one line at a time, then whatever comes next.
 const talkEl = $('talk');
-let talkLines: string[] = [], talkAt = 0, talkThen: (() => void) | null = null;
+let talkLines: string[] = [], talkAt = 0, talkThen: (() => void) | null = null, talkShownAt = 0;
 function showTalk(who: string, lines: string[], then?: () => void) {
   openTrade(false);
   openBoard(false);
@@ -963,12 +963,34 @@ function showTalk(who: string, lines: string[], then?: () => void) {
   input.enabled = false;
   input.release();
 }
+/**
+ * A dialogue line as HTML: [W] becomes a key cap, *words* turn gold, and each word fades in
+ * a moment after the last, as if spoken. Clicking on finishes the line at once.
+ */
+function talkHtml(line: string): string {
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let k = 0;
+  const words = (t: string, cls = '') => esc(t).split(/(\s+)/).map((w) => (/^\s*$/.test(w) ? w : `<span class="w${cls}" style="animation-delay:${(k++ * 0.035).toFixed(3)}s">${w}</span>`)).join('');
+  return line.split(/(\[[^\]]+\]|\*[^*]+\*)/).map((part) => {
+    if (/^\[[^\]]+\]$/.test(part)) return `<kbd class="w" style="animation-delay:${(k++ * 0.035).toFixed(3)}s">${esc(part.slice(1, -1))}</kbd>`;
+    if (/^\*[^*]+\*$/.test(part)) return words(part.slice(1, -1), ' hl');
+    return words(part);
+  }).join('');
+}
 function renderTalk() {
-  $('talk-line').textContent = talkLines[talkAt];
+  const el = $('talk-line');
+  el.classList.remove('shown');
+  el.innerHTML = talkHtml(talkLines[talkAt]);
+  talkShownAt = performance.now();
   $('talk-step').textContent = talkLines.length > 1 ? `${talkAt + 1} / ${talkLines.length}` : '';
   $('talk-next').textContent = talkAt < talkLines.length - 1 ? 'Go on' : 'Aye';
 }
 function nextTalk() {
+  // A line still appearing: show the rest of it first.
+  const el = $('talk-line');
+  const spans = el.querySelectorAll('.w');
+  const lastDelay = spans.length ? parseFloat((spans[spans.length - 1] as HTMLElement).style.animationDelay) : 0;
+  if (!el.classList.contains('shown') && performance.now() - talkShownAt < lastDelay * 1000 + 150) { el.classList.add('shown'); return; }
   if (talkAt < talkLines.length - 1) { talkAt++; renderTalk(); return; }
   talkEl.classList.add('hidden');
   input.enabled = playing;
