@@ -28,7 +28,7 @@ function setNight(night: number, time: number): void {
   const n = Math.min(1, Math.max(0, night));
   GLOW.color.setScalar(0.8 + 0.2 * n + n * 0.04 * Math.sin(time * 7.3));
   WIN.color.copy(WIN_DAY).lerp(WIN_NIGHT, n);
-  HALO.opacity = n * (0.3 + 0.03 * Math.sin(time * 5.1));
+  HALO.opacity = n * (0.2 + 0.03 * Math.sin(time * 5.1));
 }
 
 // ───────────────────────── palette ─────────────────────────
@@ -256,6 +256,7 @@ function fountain(): HubPiece {
   g.cyl(STONE_D, apo - 0.3, apo - 0.3, 0.1, 8, 0, 0.05, 0, 0, Math.PI / 8);
   g.cyl((_x, y) => (y > 0 ? WATER : '#3c9cc0'), RO - wallT - 0.02, RO - wallT - 0.02, 0.04, 8, 0, 0.36, 0, 0, Math.PI / 8);
 
+  const BR_D0 = '#3a7a70';
   // Pedestal and the upper bowl.
   g.cyl(STONE_D, 1.0, 1.15, 0.6, 8, 0, 0.3, 0).cyl(STONE, 0.8, 0.95, 0.25, 8, 0, 0.72, 0);
   g.cyl('#aea38e', 0.42, 0.55, 0.75, 8, 0, 1.22, 0).cyl(STONE, 0.6, 0.42, 0.14, 8, 0, 1.66, 0);
@@ -268,12 +269,12 @@ function fountain(): HubPiece {
     g.box(STONE_D, 0.34, 0.12, 0.3, 0, 0, 0).box(WATER, 0.2, 0.05, 0.3, 0, 0.065, 0.02);
     g.pop();
   }
-  g.cyl(STONE_D, 0.5, 0.62, 0.3, 6, 0, 2.3, 0);
+  g.cyl(STONE_D, 0.5, 0.62, 0.3, 6, 0, 2.3, 0).cyl(BR_D0, 0.2, 0.42, 0.4, 6, 0.1, 2.62, 0);
   g.cyl(FOAM, 0.66, 0.74, 0.05, 6, 0, 2.25, 0);
 
   // The statue: a bronze fish leaping for a golden star (the fallen light of Aurelon).
   const BR = '#4f9a8c', BR_D = '#3a7a70', BR_L = '#74b8a4';
-  const cx = 1.4, cy = 3.0, R = 1.6, a0 = (218 * Math.PI) / 180, a1 = (138 * Math.PI) / 180;
+  const cx = 1.4, cy = 3.85, R = 1.6, a0 = (218 * Math.PI) / 180, a1 = (138 * Math.PI) / 180;
   const radii = [0.07, 0.17, 0.27, 0.33, 0.31, 0.22, 0.09];
   const px: number[] = [], py: number[] = [];
   for (let i = 0; i < radii.length; i++) {
@@ -283,12 +284,12 @@ function fountain(): HubPiece {
   for (let i = 0; i < radii.length - 1; i++) g.limb(i % 2 ? BR : BR_L, px[i], py[i], 0, px[i + 1], py[i + 1], 0, radii[i], radii[i + 1], 6);
   const cone4 = (): THREE.BufferGeometry => new THREE.ConeGeometry(1, 1, 4);
   // tail flukes, dorsal and side fins
-  g.add(cone4(), BR_D, px[0] - 0.2, py[0] - 0.22, 0, 0, 0, -0.7 + Math.PI, 0.26, 0.6, 0.07);
-  g.add(cone4(), BR_D, px[0] + 0.24, py[0] - 0.2, 0, 0, 0, 0.75 + Math.PI, 0.26, 0.6, 0.07);
+  g.add(cone4(), BR_D, px[0] - 0.24, py[0] - 0.26, 0, 0, 0, -0.75, 0.32, 0.75, 0.08);
+  g.add(cone4(), BR_D, px[0] + 0.3, py[0] - 0.2, 0, 0, 0, 0.95, 0.32, 0.75, 0.08);
   g.add(cone4(), BR_D, px[3] - 0.34, py[3] + 0.05, 0, 0, 0, 1.25, 0.34, 0.5, 0.06);
   g.add(cone4(), BR_D, px[4] + 0.12, py[4] - 0.1, 0.32, 0.9, 0, -1.9, 0.2, 0.5, 0.05);
   g.add(cone4(), BR_D, px[4] + 0.12, py[4] - 0.1, -0.32, -0.9, 0, -1.9, 0.2, 0.5, 0.05);
-  glow.gem(GOLD, 0.06, px[5] - 0.02, py[5] - 0.04, 0.21).gem(GOLD, 0.06, px[5] - 0.02, py[5] - 0.04, -0.21);
+  glow.gem(GOLD, 0.08, px[5] - 0.02, py[5] - 0.04, 0.2).gem(GOLD, 0.08, px[5] - 0.02, py[5] - 0.04, -0.2);
   // the star above its nose, on a thin spray of water
   const sxp = px[6] + 0.34, syp = py[6] + 0.62;
   star(glow, GOLD, sxp, syp, 0, 0.5, 0.3);
@@ -301,7 +302,7 @@ function fountain(): HubPiece {
   halo.scale.setScalar(0.95);
   for (const m of [g.mesh(MAT), glow.mesh(GLOW), drops, rings, halo]) if (m) p.group.add(m);
 
-  p.circles.push({ x: 0, z: 0, r: 1.15, y0: 0, y1: 4.6 });
+  p.circles.push({ x: 0, z: 0, r: 1.15, y0: 0, y1: 5.7 });
   p.spots.push({ id: 'use:fountain', x: 0, y: 0, z: 4.4, facing: 0 });
 
   const foam = C(FOAM), water = C(WATER);
@@ -392,7 +393,7 @@ function finishStall(s: Stall, extra: (THREE.Object3D | null)[] = []): HubPiece 
 }
 
 function stallFish(): HubPiece {
-  const s = stallBase(A_BLUE, '#24567f', (g) => fish(g, 0.06, 0, 0, 0.6, A_BLUE, 0, 0, 0, 0.12));
+  const s = stallBase(A_BLUE, '#24567f', (g) => { g.gem(A_BLUE, 1, 0.07, 0, 0, 0.3, 0.17, 0.065); g.add(new THREE.ConeGeometry(1, 1, 4), A_BLUE, -0.27, 0, 0, 0, 0, -Math.PI / 2, 0.16, 0.2, 0.06); });
   const { g, p } = s;
   const hues = ['#b8c8d8', '#ff8a3a', '#3fb6ff', '#e8d070'];
   // two tilted ice trays of fish
@@ -434,8 +435,8 @@ function stallFish(): HubPiece {
 function stallCurio(): HubPiece {
   const VEL = '#5a2a70';
   const s = stallBase(A_PUR, '#643478', (g) => {
-    g.gem(A_PUR, 0.2, -0.08, -0.02, 0, 1, 1.25, 0.32);
-    star(g, GOLD, 0.24, 0.12, 0, 0.15, 0.4);
+    g.gem(A_PUR, 0.23, -0.1, -0.02, 0, 1, 1.15, 0.28);
+    star(g, GOLD, 0.24, 0.1, 0, 0.19, 0.33);
   });
   const { g, glow, p } = s;
   // velvet cloth with a gold hem
@@ -955,11 +956,11 @@ function houseB(): HubPiece {
   gableRoof(g, dep, 2.5, 6.2, 0.4, OCHRE, '#a04a34', '#8a3e2c');
   g.pop();
   for (const sx of [-1, 1]) g.box(TIMBER, 0.1, 2.1, 0.18, sx * 3.11, eave + 1.05, zc);
-  g.push(-1.6, eave + 0.95, zF - 1.35);
+  g.push(-1.6, eave + 0.95, zF - 1.35); win.push(-1.6, eave + 0.95, zF - 1.35);
   g.box(OCHRE, 1.1, 1.0, 1.5, 0, 0.2, 0);
-  windowAt(g, win, 0, 0.3, 0.75, 0.6, 0.6, null, false);
+  windowAt(g, win, 0, 0.28, 0.75, 0.62, 0.62, null, false);
   g.add(prismGeo(1.4, 0.55, 1.75), '#8a3e2c', 0, 0.7, -0.02);
-  g.pop();
+  g.pop(); win.pop();
   chimney(g, 2.3, eave + 0.3, zc - 0.9, 2.9);
   // a potted tree and a water butt out front
   g.cyl(TERRA, 0.3, 0.22, 0.4, 6, -2.75, 0.2, zF + 0.5).cyl(WOOD_D, 0.05, 0.06, 0.7, 5, -2.75, 0.75, zF + 0.5).gem(LEAF, 0.42, -2.75, 1.4, zF + 0.5, 1, 1.15, 1).gem(LEAF_D, 0.3, -2.6, 1.15, zF + 0.6);

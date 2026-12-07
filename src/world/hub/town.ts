@@ -114,8 +114,8 @@ export function buildTown(): Town {
 /** Cobbles: a round square around the fountain and a street down to the piers. */
 function buildPaving(y: number): THREE.Group {
   const g = new THREE.Group();
-  const stone = toonMaterial({ color: '#b9ab92' });
-  const dark = toonMaterial({ color: '#9a8c74' });
+  const stone = toonMaterial({ color: '#a8a296' });
+  const dark = toonMaterial({ color: '#7f786a' });
   const square = new THREE.Mesh(new THREE.CircleGeometry(26, 28), stone);
   square.rotation.x = -Math.PI / 2;
   square.position.set(HUB.x, y + 0.03, HUB.z);

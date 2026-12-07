@@ -67,7 +67,7 @@ On the title card, pick a name, tweak your captain and ship, and enter a **sea c
 | Key | Action |
 | --- | --- |
 | WASD | Walk or swim. At the helm: W/S raise and lower the sail, A/D steer |
-| E | Take or leave the helm, board a ship from the water, open a chest, pry a clam, trade with Marrow |
+| E | Take or leave the helm, board a ship from the water, open a chest, pry a clam, trade at a stall or counter, read a notice board |
 | Space | Jump. Jump past the rail to go overboard |
 | Shift | Run, swim faster |
 | C or Ctrl | Dive from the surface, swim down underwater |
@@ -84,12 +84,22 @@ On the title card, pick a name, tweak your captain and ship, and enter a **sea c
 
 With the sail furled, the ship rows slowly, which helps get off a beach.
 
+### Tidehaven, the hub town
+
+Every voyage starts in Tidehaven's harbour, west of Dawnwatch. It is the meeting place: one island with everything in it.
+
+- **Safe harbour:** the whole harbour is a safe zone (a green badge shows while you're in it). Nothing can hurt you there, and sharks turn away at its edge. There is no fighting between players anywhere yet.
+- **Market square:** around the fountain, the fishmonger buys fish and crab and the curio dealer buys pearls, teeth, trinkets and sky-glass, each paying 20% more than Marrow. The outfitter sells diving and harpoon gear.
+- **Food:** the Harbour Grill, the tea cart and the tavern bar sell food that heals and gives a buff for 10 minutes: faster healing, more air, faster swimming, or sea luck (catches sell for 10% more). Active buffs show under the safe-harbour badge.
+- **The Gilded Gull:** the tavern on the west of the square, with a bar, a hearth, a stage, a gallery upstairs and a notice board of rumours.
+- **Thrumwell & Daughters, Shipwrights:** the yard on the east shore. Hitting reefs or rocks at speed damages the hull, and a badly holed ship sails slow. The shipwright mends it and sells tougher planking and better rigging.
+
 ### Diving, hunting and trading
 
 - **Diving:** press C in the water to dive. Underwater, W swims where you look and Space rises. Watch the air bar, and the depth gauge: below your suit's safe depth the pressure hurts. If you black out, you wake on your ship having dropped part of your satchel.
 - **Where to dive:** reefs ring the islands. Six wrecks lie on the seabed, from shallow ones near Dawnwatch to two galleons at the bottom of the Saltglass Deep and the Spire Deep. Their chests hold gold, trinkets and sky-glass, and refill after a while. Clams give pearls.
 - **Hunting:** fish school around the reefs, Shellback crabs scuttle on beaches, and Fangfin sharks patrol deeper water. A Fangfin shudders and its eyes glow red just before it lunges, so that is your moment to get clear or strike. It takes several hits, and it fights harder when wounded.
-- **Marrow's stall** stands in Dawnwatch village, by the dock. Sell your catch there, and buy a bigger air bladder, a pressure suit, a barbed harpoon, a longer line and swim fins.
+- **Marrow's stall** stands in Dawnwatch village, by the dock. He buys anything (for less than Tidehaven's specialists) and sells the same gear as the outfitter.
 
 ### URL options (for testing)
 
@@ -109,6 +119,7 @@ Open two browser windows with the same sea code. The HUD shows "2 sailors in thi
 - **Audio:** everything is generated live with the Web Audio API (`src/audio/audio.ts`). There are no audio files.
 - **Server:** `server/index.js` serves `dist/`, keeps a clock per sea, and relays player and ship states at 10 Hz. `server/accounts.js` handles accounts and saves under `/api`, and `server/store.js` stores them.
 - **Shared sharks:** the Fangfins' brains (`src/shared/sharks.ts`) run on the sea server, so everyone in a sea sees and fights the same shark. Harpoon hits go to the server, which checks them (in reach, not too fast, damage capped) and applies them for everyone. Everyone who struck a shark gets its tooth and fin. Offline, the game runs the same brains itself. The server runs these TypeScript files directly with Node's built-in type stripping (Node 22.18 or newer), and they share the terrain (`src/shared/terrain.ts`) and wreck sites (`src/shared/sites.ts`) with the game.
+- **Tidehaven** (`src/world/hub/`): each building is a piece in `pieces/*.ts` built in its own local space, with its colliders, floors and named spots (where keepers stand, where you press E). `town.ts` lays them out, registers their colliders and places the townsfolk; `src/game/shops.ts` says what each counter buys and sells. Run `npm run dev` and open `/hub.html` to look at the pieces on their own.
 - **Ground and collisions:** walking height comes from the same height grid as the island meshes, so feet meet the visible ground. Huts, trees, rocks, ruins and the stall are solid, and the dock and altars are platforms you can stand on (`src/world/collide.ts`).
 
 ## Known limits of this build
