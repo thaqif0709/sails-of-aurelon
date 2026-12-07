@@ -4,7 +4,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 export const SKIN = ['#f3d2b4', '#e0ac84', '#c68a62', '#9a6440', '#6e4428', '#4a2e1c'];
 export const HAIR = ['#2a1e16', '#5a3a1e', '#a86a2a', '#d8b46a', '#b84a2a', '#d8d8d0', '#3a3a5a'];
-export const CLOTH = ['#b63a32', '#2f4f8a', '#2e6a46', '#d8a23a', '#5a3a6a', '#e8e0d0', '#2a2a30', '#c8743a', '#3a8a8a'];
+export const CLOTH = ['#b63a32', '#2f4f8a', '#2e6a46', '#d8a23a', '#5a3a6a', '#e8e0d0', '#2a2a30', '#c8743a', '#3a8a8a',
+  // added later, so older saves keep their colours
+  '#7a2a34', '#1f2f52', '#6b7a3a', '#8a5a34', '#d88a9a', '#7ab0d8', '#8a8a90', '#c0a070', '#3a5a4a', '#f0d070'];
+export const OUTFITS = ['Frock coat', 'Waistcoat', 'Shirt', 'Striped shirt', 'Long coat', 'Dress', 'Apron', 'Cloak'];
 export const HATS = ['Tricorn', 'Bandana', 'Captain', 'Bare head', 'Straw hat', 'Knit cap'];
 export const HAIR_STYLES = ['Short', 'Long', 'Ponytail', 'Braids', 'Bun', 'Curls', 'Cropped'];
 
@@ -19,13 +22,17 @@ export interface CharacterLook {
   hatColor: number;
   /** Hair style, an index into HAIR_STYLES (older saves have none: short). */
   style?: number;
+  /** Cut of clothes, an index into OUTFITS (older saves: frock coat). */
+  outfit?: number;
+  /** Second clothing colour: shirt, stripes, lapels, apron, cloak (older saves: cream). */
+  accent?: number;
 }
 
-export const DEFAULT_LOOK: CharacterLook = { skin: 1, hair: 0, beard: 1, coat: 0, pants: 6, sash: 3, hat: 0, hatColor: 6 };
+export const DEFAULT_LOOK: CharacterLook = { skin: 1, hair: 0, beard: 1, coat: 0, pants: 6, sash: 3, hat: 0, hatColor: 6, style: 0, outfit: 0, accent: 5 };
 
 export function randomLook(): CharacterLook {
   const r = (n: number) => Math.floor(Math.random() * n);
-  return { skin: r(SKIN.length), hair: r(HAIR.length), beard: r(2), coat: r(CLOTH.length), pants: r(CLOTH.length), sash: r(CLOTH.length), hat: r(HATS.length), hatColor: r(CLOTH.length), style: r(HAIR_STYLES.length) };
+  return { skin: r(SKIN.length), hair: r(HAIR.length), beard: r(2), coat: r(CLOTH.length), pants: r(CLOTH.length), sash: r(CLOTH.length), hat: r(HATS.length), hatColor: r(CLOTH.length), style: r(HAIR_STYLES.length), outfit: r(OUTFITS.length), accent: r(CLOTH.length) };
 }
 
 const mat = (hex: string) => toonMaterial({ color: hex });
@@ -89,15 +96,12 @@ export class Character {
       add(leg, 0.28, 0.24, 0.36, 0, -0.7, -0.04, '#2a1e18');
       this.body.add(leg);
     }
-    // Torso and coat.
-    add(this.body, 0.62, 0.62, 0.38, 0, 1.12, 0, coat);
-    add(this.body, 0.64, 0.12, 0.4, 0, 0.86, 0, sash);
-    add(this.body, 0.6, 0.26, 0.36, 0, 0.7, 0.02, coat); // coat tail
-    add(this.body, 0.2, 0.44, 0.02, 0, 1.12, -0.2, '#e8e0d0'); // shirt front
-    // Arms (pivot at the shoulder).
+    // Torso and clothes, then the arms in matching sleeves.
+    const accent = CLOTH[(L.accent ?? 5) % CLOTH.length];
+    const sleeve = this.clothes(add, (L.outfit ?? 0) % OUTFITS.length, coat, sash, accent, skin);
     for (const [arm, x] of [[this.armL, -0.41], [this.armR, 0.41]] as const) {
       arm.position.set(x, 1.38, 0);
-      add(arm, 0.2, 0.56, 0.22, 0, -0.26, 0, coat);
+      sleeve(arm);
       add(arm, 0.18, 0.16, 0.18, 0, -0.6, 0, skin);
       this.body.add(arm);
     }
@@ -242,6 +246,108 @@ export class Character {
   }
 
   /** The hair on the head (front is -Z, the crown at y 0.46 of the head). */
+  /**
+   * The torso's clothes, by cut. Returns how to dress an arm (pivot at the shoulder, the
+   * hand added after). Front is -z; the torso runs from y 0.81 to 1.43.
+   */
+  private clothes(add: Adder, outfit: number, coat: string, sash: string, accent: string, skin: string): (arm: THREE.Object3D) => void {
+    const b = this.body;
+    const gold = '#d8b46a', belt = '#3a2a1c';
+    const sleeveOf = (c: string, cuff?: string) => (arm: THREE.Object3D) => {
+      add(arm, 0.2, 0.56, 0.22, 0, -0.26, 0, c);
+      if (cuff) add(arm, 0.23, 0.12, 0.25, 0, -0.47, 0, cuff);
+    };
+    const rolled = (c: string) => (arm: THREE.Object3D) => {
+      add(arm, 0.21, 0.28, 0.23, 0, -0.12, 0, c);
+      add(arm, 0.22, 0.06, 0.24, 0, -0.27, 0, c); // the roll
+      add(arm, 0.17, 0.28, 0.19, 0, -0.42, 0, skin);
+    };
+    const buttons = (x: number, from: number, n: number, c = gold) => { for (let k = 0; k < n; k++) add(b, 0.05, 0.05, 0.02, x, from - k * 0.12, -0.205, c); };
+    switch (outfit) {
+      case 1: { // waistcoat over shirtsleeves
+        add(b, 0.62, 0.62, 0.38, 0, 1.12, 0, accent);
+        add(b, 0.64, 0.5, 0.4, 0, 1.07, 0, coat);
+        add(b, 0.14, 0.36, 0.02, 0, 1.2, -0.205, accent); // the shirt in the V
+        buttons(0.09, 1.2, 3);
+        add(b, 0.64, 0.08, 0.41, 0, 0.84, 0, sash);
+        return sleeveOf(accent);
+      }
+      case 2: { // a loose shirt, sleeves rolled, open at the neck
+        add(b, 0.62, 0.62, 0.38, 0, 1.12, 0, coat);
+        add(b, 0.14, 0.14, 0.02, 0, 1.35, -0.2, skin);
+        add(b, 0.64, 0.1, 0.4, 0, 0.86, 0, sash);
+        return rolled(coat);
+      }
+      case 3: { // a sailor's striped shirt and a neckerchief
+        add(b, 0.62, 0.62, 0.38, 0, 1.12, 0, accent);
+        for (let k = 0; k < 4; k++) add(b, 0.63, 0.07, 0.39, 0, 0.94 + k * 0.13, 0, coat);
+        add(b, 0.3, 0.1, 0.05, 0, 1.38, -0.2, sash);
+        add(b, 0.1, 0.12, 0.04, 0, 1.28, -0.21, sash);
+        add(b, 0.64, 0.08, 0.4, 0, 0.84, 0, belt);
+        return (arm) => {
+          add(arm, 0.2, 0.56, 0.22, 0, -0.26, 0, accent);
+          for (let k = 0; k < 3; k++) add(arm, 0.21, 0.06, 0.23, 0, -0.08 - k * 0.15, 0, coat);
+        };
+      }
+      case 4: { // a captain's long coat: lapels, two rows of buttons, deep cuffs, long tails
+        add(b, 0.62, 0.62, 0.38, 0, 1.12, 0, coat);
+        add(b, 0.2, 0.44, 0.02, 0, 1.12, -0.2, '#e8e0d0');
+        add(b, 0.08, 0.4, 0.03, -0.14, 1.18, -0.205, accent);
+        add(b, 0.08, 0.4, 0.03, 0.14, 1.18, -0.205, accent);
+        buttons(-0.22, 1.3, 4); buttons(0.22, 1.3, 4);
+        add(b, 0.64, 0.1, 0.4, 0, 0.86, 0, sash);
+        add(b, 0.62, 0.5, 0.06, 0, 0.58, 0.19, coat); // tails behind
+        add(b, 0.06, 0.46, 0.3, -0.31, 0.62, 0.04, coat);
+        add(b, 0.06, 0.46, 0.3, 0.31, 0.62, 0.04, coat);
+        return sleeveOf(coat, accent);
+      }
+      case 5: { // a dress: laced bodice and a full skirt to the ankle
+        add(b, 0.6, 0.6, 0.36, 0, 1.13, 0, coat);
+        for (let k = 0; k < 3; k++) {
+          add(b, 0.16, 0.03, 0.02, 0, 1.0 + k * 0.12, -0.19, accent).rotation.z = 0.5;
+          add(b, 0.16, 0.03, 0.02, 0, 1.0 + k * 0.12, -0.19, accent).rotation.z = -0.5;
+        }
+        add(b, 0.62, 0.08, 0.38, 0, 0.84, 0, sash);
+        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 0.6, 8), mat(coat));
+        skirt.position.y = 0.5;
+        skirt.rotation.y = Math.PI / 8;
+        skirt.scale.z = 0.82;
+        b.add(skirt);
+        const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.505, 0.52, 0.07, 8), mat(accent));
+        hem.position.y = 0.23;
+        hem.rotation.y = Math.PI / 8;
+        hem.scale.z = 0.82;
+        b.add(hem);
+        return sleeveOf(coat, accent);
+      }
+      case 6: { // a working apron over a shirt
+        add(b, 0.62, 0.62, 0.38, 0, 1.12, 0, coat);
+        add(b, 0.4, 0.34, 0.03, 0, 1.18, -0.205, accent); // bib
+        add(b, 0.52, 0.52, 0.03, 0, 0.64, -0.22, accent); // skirt of the apron
+        add(b, 0.06, 0.24, 0.03, -0.17, 1.42, -0.1, accent).rotation.x = 0.6; // straps
+        add(b, 0.06, 0.24, 0.03, 0.17, 1.42, -0.1, accent).rotation.x = 0.6;
+        add(b, 0.64, 0.06, 0.4, 0, 0.9, 0, accent); // the tie
+        return rolled(coat);
+      }
+      case 7: { // a cloak over the shoulders, clasped at the throat
+        add(b, 0.62, 0.62, 0.38, 0, 1.12, 0, coat);
+        add(b, 0.64, 0.1, 0.4, 0, 0.86, 0, sash);
+        add(b, 0.74, 0.16, 0.46, 0, 1.4, 0.02, accent); // mantle
+        add(b, 0.72, 0.9, 0.05, 0, 0.98, 0.23, accent); // falling down the back
+        add(b, 0.4, 0.1, 0.12, 0, 1.47, 0.2, accent); // folded hood
+        add(b, 0.08, 0.08, 0.04, 0, 1.34, -0.25, gold); // clasp
+        return sleeveOf(coat);
+      }
+      default: { // the frock coat
+        add(b, 0.62, 0.62, 0.38, 0, 1.12, 0, coat);
+        add(b, 0.64, 0.12, 0.4, 0, 0.86, 0, sash);
+        add(b, 0.6, 0.26, 0.36, 0, 0.7, 0.02, coat); // coat tail
+        add(b, 0.2, 0.44, 0.02, 0, 1.12, -0.2, accent); // shirt front
+        return sleeveOf(coat);
+      }
+    }
+  }
+
   private hair(add: Adder, hair: string, style: number, hatted: boolean) {
     const H = this.head;
     const tie = '#3a2a22';

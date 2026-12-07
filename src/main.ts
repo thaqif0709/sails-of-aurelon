@@ -619,7 +619,7 @@ addCircle(TRADER.x, TRADER.z, 0.5, TRADER.y - 1, TRADER.y + 2);
 // model's yaw (0 looks toward -Z), so they face their counters.
 const townsfolk = town.spots.filter((sp) => sp.id.startsWith('npc:')).map((sp, k) => {
   const r = (n: number, salt: number) => (k * 7 + salt * 13 + sp.id.length) % n;
-  const c = new Character({ skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(9, 4), pants: r(9, 5), sash: r(9, 6), hat: r(6, 7), hatColor: r(9, 8), style: r(7, 9) });
+  const c = new Character({ skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(19, 4), pants: r(19, 5), sash: r(19, 6), hat: r(6, 7), hatColor: r(19, 8), style: r(7, 9), outfit: r(8, 10), accent: r(19, 11) });
   c.root.position.copy(sp.pos);
   c.root.rotation.y = sp.facing;
   scene.add(c.root);

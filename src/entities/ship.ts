@@ -81,6 +81,13 @@ function buildHull(style: ShipStyle): THREE.BufferGeometry {
       faceColored(pos, col, A[k], B[k + 1], A[k + 1], c);
     }
   }
+  // Stem: the sides narrow to a point at the bow but don't quite meet, so close the gap.
+  {
+    const P = ring(-HALF_LEN);
+    const c0 = [0, 0.2, -HALF_LEN - 0.12];
+    for (let k = 0; k < P.length - 1; k++) faceColored(pos, col, c0, P[k], P[k + 1], P[k][1] < -0.15 ? bottom : hull);
+    faceColored(pos, col, c0, P[P.length - 1], P[0], hullLight);
+  }
   // Transom (stern face).
   const S = ring(HALF_LEN);
   const center = [0, 0.6, HALF_LEN];
@@ -357,6 +364,12 @@ export class Ship {
         const b = new THREE.Vector3(side * halfWidth(z + 1.5) * 0.97, y1 + 0.92, z + 1.5);
         F.beam(a.clone().addScaledVector(b.clone().sub(a).normalize(), -0.08), b.clone().addScaledVector(b.clone().sub(a).normalize(), 0.08), 0.13, oakD, WOOD);
       }
+    }
+    // ── the stem post: a timber up the bow from the keel to above the rail.
+    {
+      const yTop = DECK_Y + 0.55 + 0.35 * Math.pow((HALF_LEN - 3) / 5, 2) + 0.25;
+      F.beam(new THREE.Vector3(0, -1.45, -HALF_LEN + 0.15), new THREE.Vector3(0, -0.4, -HALF_LEN - 0.12), 0.16, oakD, WOOD);
+      F.beam(new THREE.Vector3(0, -0.4, -HALF_LEN - 0.12), new THREE.Vector3(0, yTop, -HALF_LEN - 0.14), 0.16, oakD, WOOD);
     }
     // ── shrouds from the chainplates to the masthead, with ratlines to climb.
     const MAST_Z = -1.2, HEAD_Y = DECK_Y + 11.3;

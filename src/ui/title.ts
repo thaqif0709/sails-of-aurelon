@@ -1,4 +1,4 @@
-import { SKIN, HAIR, CLOTH, HATS, HAIR_STYLES, DEFAULT_LOOK, randomLook, type CharacterLook } from '../entities/character';
+import { SKIN, HAIR, CLOTH, HATS, HAIR_STYLES, OUTFITS, DEFAULT_LOOK, randomLook, type CharacterLook } from '../entities/character';
 import { HULL_COLORS, SAIL_COLORS, TRIM_COLORS, type ShipStyle } from '../entities/ship';
 
 export interface Profile {
@@ -37,8 +37,10 @@ export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: (
     { label: 'Beard', kind: 'list', names: ['None', 'Beard'], get: () => L.beard, set: (v) => (L.beard = v) },
     { label: 'Hat', kind: 'list', names: HATS, get: () => L.hat, set: (v) => (L.hat = v) },
     { label: 'Hat colour', kind: 'color', colors: CLOTH, get: () => L.hatColor, set: (v) => (L.hatColor = v) },
-    { label: 'Coat', kind: 'color', colors: CLOTH, get: () => L.coat, set: (v) => (L.coat = v) },
-    { label: 'Sash', kind: 'color', colors: CLOTH, get: () => L.sash, set: (v) => (L.sash = v) },
+    { label: 'Outfit', kind: 'list', names: OUTFITS, get: () => L.outfit ?? 0, set: (v) => (L.outfit = v) },
+    { label: 'Main colour', kind: 'color', colors: CLOTH, get: () => L.coat, set: (v) => (L.coat = v) },
+    { label: 'Accent', kind: 'color', colors: CLOTH, get: () => L.accent ?? 5, set: (v) => (L.accent = v) },
+    { label: 'Sash & scarf', kind: 'color', colors: CLOTH, get: () => L.sash, set: (v) => (L.sash = v) },
     { label: 'Trousers', kind: 'color', colors: CLOTH, get: () => L.pants, set: (v) => (L.pants = v) },
     { label: 'Hull paint', kind: 'color', colors: HULL_COLORS, get: () => S.hull, set: (v) => (S.hull = v) },
     { label: 'Sails', kind: 'color', colors: SAIL_COLORS, get: () => S.sail, set: (v) => (S.sail = v) },
