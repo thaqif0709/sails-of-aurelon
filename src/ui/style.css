@@ -56,6 +56,8 @@ html, body {
 #top-left { position: absolute; top: 16px; left: 18px; text-shadow: 2px 2px 0 rgba(0,0,0,.55); }
 #phase { font-size: 22px; font-weight: 700; letter-spacing: 1px; }
 #wind { font-family: 'Silkscreen', monospace; font-size: 12px; opacity: 0.85; margin-top: 4px; }
+#safe { display: none; margin-top: 6px; padding: 2px 8px; border-radius: 4px; font-family: 'Silkscreen', monospace; font-size: 11px; background: rgba(60, 150, 110, 0.55); color: #e8fff2; width: max-content; }
+#safe.on { display: block; }
 #top-right { position: absolute; top: 16px; right: 18px; text-align: right; font-family: 'Silkscreen', monospace; font-size: 12px; text-shadow: 2px 2px 0 rgba(0,0,0,.55); line-height: 1.6; }
 
 #compass {

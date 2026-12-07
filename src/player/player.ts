@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Character } from '../entities/character';
 import { Ship, HELM_POS, HALF_LEN, halfWidth, deckHeight, DECK_Y } from '../entities/ship';
 import { heightAt } from '../world/waves';
-import { terrainHeight } from '../world/islands';
+import { terrainHeight, safeAt } from '../world/islands';
 import { resolve, platformAt, platformNear } from '../world/collide';
 import type { Input } from './input';
 
@@ -389,7 +389,8 @@ export class Player {
   }
 
   hurt(amount: number, flash = true) {
-    if (this.down) return;
+    // Safe harbours: nothing can hurt you there.
+    if (this.down || safeAt(this.world.x, this.world.z)) return;
     this.health = Math.max(0, this.health - amount);
     this.sinceHurt = 0;
     if (flash) this.hurtFlash = 1;

@@ -5,7 +5,7 @@
  */
 import { fbm } from '../world/noise.ts';
 
-export type IslandKind = 'outpost' | 'palms' | 'rocky' | 'ruins' | 'atoll' | 'shrine';
+export type IslandKind = 'outpost' | 'palms' | 'rocky' | 'ruins' | 'atoll' | 'shrine' | 'haven';
 
 export interface Island {
   name: string;
@@ -19,6 +19,7 @@ export interface Island {
 
 /** The starting waters of the Shallows. Deterministic so every client builds the same sea. */
 export const ISLANDS: Island[] = [
+  { name: 'Tidehaven', x: -260, z: -40, r: 95, h: 3, kind: 'haven', seed: 113 },
   { name: 'Dawnwatch', x: 0, z: -170, r: 72, h: 14, kind: 'outpost', seed: 11 },
   { name: 'Palm Key', x: 270, z: -390, r: 46, h: 9, kind: 'palms', seed: 23 },
   { name: 'Gull Rock', x: -290, z: -310, r: 42, h: 30, kind: 'rocky', seed: 37 },
@@ -36,10 +37,40 @@ export const SEABED = -30;
 /** Dawnwatch village, on the beach facing the starting waters. */
 export const VILLAGE = { x: 0, z: -153 };
 
+/** Tidehaven, the hub town: a flat round plateau for the town, a beach, and deep water off the harbour. */
+export const HUB = (() => {
+  const i = { x: -260, z: -40, r: 95 };
+  return { ...i, ground: 3, plateau: i.r * 0.62 };
+})();
+
+/**
+ * Safe harbours: inside these circles nobody can be hurt, and sharks and monsters keep
+ * out. Shared by the game and the sea server.
+ */
+export const SAFE_ZONES = [{ name: 'Tidehaven', x: HUB.x, z: HUB.z, r: HUB.r * 1.35 }];
+export function safeAt(x: number, z: number): string | null {
+  for (const s of SAFE_ZONES) if (Math.hypot(x - s.x, z - s.z) < s.r) return s.name;
+  return null;
+}
+
+const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+
+function havenHeight(i: Island, d: number, dx: number, dz: number): number {
+  const dn = d / i.r;
+  if (dn < 0.62) return HUB.ground;
+  const ripple = (fbm(dx * 0.05, dz * 0.05, i.seed, 2) - 0.5) * 0.6;
+  // A grassy bank down to the sand, then the beach, then the harbour shelf.
+  if (dn < 0.76) return HUB.ground + (0.7 - HUB.ground) * smooth((dn - 0.62) / 0.14);
+  if (dn < 0.98) return 0.7 + (-3.5 - 0.7) * smooth((dn - 0.76) / 0.22) + ripple * smooth((dn - 0.76) / 0.1);
+  if (dn < 1.5) return -3.5 + (-16 + 3.5) * smooth((dn - 0.98) / 0.52) + ripple;
+  return -16 + (SEABED + 16) * smooth((dn - 1.5) / 0.2);
+}
+
 function islandHeight(i: Island, x: number, z: number): number {
   const dx = x - i.x, dz = z - i.z;
   const d = Math.hypot(dx, dz);
   if (d > i.r * 1.7) return SEABED;
+  if (i.kind === 'haven') return havenHeight(i, d, dx, dz);
   const warp = 0.72 + 0.56 * fbm(dx * 0.018 + i.seed, dz * 0.018 - i.seed, i.seed, 3);
   const dn = d / (i.r * warp);
   const detail = fbm(dx * 0.06, dz * 0.06, i.seed + 5, 3) - 0.5;

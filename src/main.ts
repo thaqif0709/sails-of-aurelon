@@ -4,7 +4,7 @@ import { PixelPipeline } from './render/pixel';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { floraUniforms } from './world/flora';
-import { buildIslands, ISLANDS, VILLAGE, nearestIsland, terrainHeight } from './world/islands';
+import { buildIslands, ISLANDS, VILLAGE, HUB, nearestIsland, terrainHeight, safeAt } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
 import { Ship, DECK_Y } from './entities/ship';
@@ -77,21 +77,21 @@ const myRef: ShipRef = { id: myId, ship: myShip, mine: true };
 player.board(myRef, 0.7, -4.4);
 
 function placeShipAtStart() {
-  // Somewhere in open water south of Dawnwatch, facing the island.
-  for (let tries = 0; tries < 50; tries++) {
-    const x = 20 + (Math.random() - 0.5) * 140;
-    const z = -10 + Math.random() * 60;
+  // In Tidehaven's harbour, off the south piers, bow towards the town.
+  for (let tries = 0; tries < 60; tries++) {
+    const x = HUB.x + (Math.random() - 0.5) * 60;
+    const z = HUB.z + HUB.r + 22 + Math.random() * 20;
     let clear = true;
     for (let k = -12; k <= 12 && clear; k += 3) if (terrainHeight(x, z + k) > -4) clear = false;
     if (clear) {
       myShip.state.x = x;
       myShip.state.z = z;
-      myShip.state.heading = Math.atan2(x - 0, z + 170) * 0.6;
+      myShip.state.heading = 0; // bow along -Z, facing the harbour
       return;
     }
   }
-  myShip.state.x = 40;
-  myShip.state.z = 40;
+  myShip.state.x = HUB.x;
+  myShip.state.z = HUB.z + HUB.r + 35;
 }
 placeShipAtStart();
 
@@ -801,6 +801,12 @@ function frame(now: number) {
   });
 
   if (playing) {
+    // Safe harbour badge.
+    const haven = safeAt(focus.x, focus.z);
+    const badge = $('safe');
+    badge.textContent = haven ? `${haven} · safe harbour` : '';
+    badge.classList.toggle('on', !!haven);
+
     // Discover islands.
     if (near.dist < 45 && !discovered.has(near.island.name)) {
       discovered.add(near.island.name);

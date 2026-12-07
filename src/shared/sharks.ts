@@ -3,7 +3,7 @@
  * all sailors fight the same shark), or by the game itself when sailing offline.
  * Pure maths with no rendering; the game draws what this decides.
  */
-import { terrainHeight } from './terrain.ts';
+import { terrainHeight, safeAt, SAFE_ZONES } from './terrain.ts';
 import { SHARK_HOMES, type Spot } from './sites.ts';
 
 export type SharkState = 'patrol' | 'stalk' | 'tell' | 'lunge' | 'retreat' | 'dead';
@@ -65,8 +65,10 @@ export class SharkPack {
   }
 
   /** Advance every shark that has a sailor within `wake` metres. Returns what happened. */
-  step(dt: number, prey: Prey[], wake = 220): SharkEvent[] {
+  step(dt: number, all: Prey[], wake = 220): SharkEvent[] {
     const out: SharkEvent[] = [];
+    // Nobody can be hunted in a safe harbour.
+    const prey = all.map((p) => (p.inWater && safeAt(p.x, p.z) ? { ...p, inWater: false } : p));
     for (const s of this.sharks) {
       if (!prey.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < wake)) continue;
       this.think(s, dt, prey, out);
@@ -212,6 +214,16 @@ export class SharkPack {
       s.vx += (wx - s.vx) * k; s.vy += (wy - s.vy) * k; s.vz += (wz - s.vz) * k;
     }
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+    // Sharks keep out of safe harbours: pushed back to the edge, and they turn away.
+    for (const z of SAFE_ZONES) {
+      const dx = s.x - z.x, dz = s.z - z.z, d = Math.hypot(dx, dz);
+      if (d < z.r) {
+        s.x = z.x + (dx / (d || 1)) * z.r; s.z = z.z + (dz / (d || 1)) * z.r;
+        const inward = (s.vx * dx + s.vz * dz) / (d || 1);
+        if (inward < 0) { s.vx -= (dx / (d || 1)) * inward * 2; s.vz -= (dz / (d || 1)) * inward * 2; }
+        if (s.state === 'lunge' || s.state === 'stalk') { s.state = 'retreat'; s.timer = 2; }
+      }
+    }
     // Stay in the water: belly above the sand, back below the surface.
     s.y = clamp(s.y, ground + 1.2, CEILING);
     if (s.state !== 'tell') this.face(s, s.vx, s.vy, s.vz, dt * 4);
