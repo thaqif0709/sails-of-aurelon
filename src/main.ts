@@ -920,6 +920,9 @@ function frame(now: number) {
     c.animate(dt, { speed: 0, fiddle: fiddling });
   }
   folk.update(dt, clock, player.world, camera.position);
+  if (player.mode === 'land') folk.pushOut(player.world);
+  // Each lamp lights when the lamplighter reaches it.
+  town.lamps.forEach((lamp, k) => { lamp.light = folk.lampLight(k, clock, look.lanterns); });
   // The bard's jig: the same notes for everyone, louder the nearer you stand, muffled outside.
   if (bardSpot) {
     const c = Math.cos(tavernLot.rot), s = Math.sin(tavernLot.rot);

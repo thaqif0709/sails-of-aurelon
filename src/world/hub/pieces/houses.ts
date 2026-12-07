@@ -1031,6 +1031,8 @@ function cottage(): HubPiece {
   p.solids.push({ x: bx, z: zF + 0.35, w: 1.5, d: 0.55, rot: 0, y0: 0, y1: 0.5 });
   p.circles.push({ x: tx, z: tz, r: 0.3, y0: 0, y1: 2.0 });
   p.spots.push({ id: 'seat:1', x: bx, y: 0.52, z: zF + 0.45, facing: Math.PI });
+  // Through the gap in the garden wall: waypoints for townsfolk on their way to the bench.
+  p.spots.push({ id: 'way:gate-out', x: dx, y: 0, z: gz + 0.9, facing: 0 }, { id: 'way:gate-in', x: dx, y: 0, z: gz - 0.8, facing: 0 });
   addSmoke(p, -W / 2 + 0.3, wall + 3.3, zc);
   return p;
 }

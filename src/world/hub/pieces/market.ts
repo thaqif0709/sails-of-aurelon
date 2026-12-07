@@ -719,12 +719,21 @@ function lamppost(): HubPiece {
   g.add(prismGeo(0.36, 0.5, 0.03), A_BLUE, -0.3, 2.88, 0, 0, 0, Math.PI).box(A_BLUE, 0.36, 0.14, 0.03, -0.3, 2.81, 0);
   star(glow, GOLD, -0.3, 2.74, 0.03, 0.07, 0.3);
 
-  const halo = new THREE.Mesh(PUFF_GEO, HALO);
+  // Each lamp has its own glow, so the lamplighter can light them one at a time.
+  const glowMat = GLOW.clone(), haloMat = HALO.clone();
+  const halo = new THREE.Mesh(PUFF_GEO, haloMat);
   halo.position.set(0, 3.7, 0);
   halo.scale.setScalar(0.85);
-  const p = makePiece(1.2, 1.2, [g.mesh(MAT), glow.mesh(GLOW), halo]);
+  const p = makePiece(1.2, 1.2, [g.mesh(MAT), glow.mesh(glowMat), halo]);
   p.circles.push({ x: 0, z: 0, r: 0.36, y0: 0, y1: 4.4 });
-  p.update = (_dt, time, night) => setNight(night, time);
+  const flicker = Math.random() * 10;
+  p.update = (_dt, time, night) => {
+    const n = Math.min(1, Math.max(0, p.light ?? night));
+    // Unlit after dark, the glass goes dull; lit, it glows and flickers.
+    const dull = Math.max(0, night - n) * 0.35;
+    glowMat.color.setScalar(0.8 - dull + 0.2 * n + n * 0.04 * Math.sin(time * 7.3 + flicker));
+    haloMat.opacity = n * (0.2 + 0.03 * Math.sin(time * 5.1 + flicker));
+  };
   return p;
 }
 

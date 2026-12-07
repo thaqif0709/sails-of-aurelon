@@ -62,6 +62,8 @@ export interface Town {
   spots: TownSpot[];
   /** cam: the camera's position, so roofs lift away when you look around indoors. */
   update(dt: number, time: number, night: number, cam?: THREE.Vector3): void;
+  /** The lamp posts, in HAVEN_LAMPS order: set .light to light one. */
+  lamps: HubPiece[];
 }
 
 export function buildTown(): Town {
@@ -69,6 +71,7 @@ export function buildTown(): Town {
   group.name = 'tidehaven';
   const spots: TownSpot[] = [];
   const pieces: HubPiece[] = [];
+  const lamps: HubPiece[] = [];
   const Y = HUB.ground;
   // Roofs to hide while the camera is inside their building.
   const roofs: { obj: THREE.Object3D; x: number; z: number; c: number; s: number; hw: number; hd: number; top: number }[] = [];
@@ -78,6 +81,7 @@ export function buildTown(): Town {
     if (!make) continue;
     const piece = make();
     pieces.push(piece);
+    if (p.id === 'lamppost') lamps.push(piece);
     const wx = HUB.x + p.x, wz = HUB.z + p.z;
     piece.group.position.set(wx, Y, wz);
     piece.group.rotation.y = p.rot;
@@ -103,6 +107,7 @@ export function buildTown(): Town {
   return {
     group,
     spots,
+    lamps,
     update(dt, time, night, cam) {
       for (const p of pieces) p.update?.(dt, time, night);
       if (!cam) return;

@@ -23,6 +23,8 @@ export interface HubPiece {
   footprint: { w: number; d: number };
   /** Optional animation: flags, smoke, flickering lamps. night is 0 by day, 1 at night. */
   update?(dt: number, time: number, night: number): void;
+  /** For a lamp: how lit it is (0..1), set by whoever lights it. Unset: it follows night. */
+  light?: number;
 }
 
 /** A module of pieces: default-export one of these from src/world/hub/pieces/<name>.ts. */

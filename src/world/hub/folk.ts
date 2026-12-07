@@ -41,6 +41,8 @@ const SLOT = 150_000;
 const WALKERS = 60;
 /** Rushes are decided per window of this length. */
 const RUSH_MS = 360_000;
+/** How long after the lamplighter stops at a lamp it lights. */
+const LIGHT_AFTER = 1200;
 
 export type RushKind = 'fleet' | 'fish' | 'market';
 export const RUSH_TEXT: Record<RushKind, string> = {
@@ -64,7 +66,7 @@ function density(dT: number, rush: boolean): number {
 interface GNode { x: number; z: number; adj: { to: number; w: number }[] }
 type PoiKind = 'shop' | 'board' | 'fountain' | 'seat' | 'view' | 'chat';
 /** A place to stop: walk to (x, z); a seat is then sat on at (sx, y, sz). */
-interface Poi { kind: PoiKind; x: number; z: number; y?: number; sx?: number; sz?: number; facing: number; node: number }
+interface Poi { kind: PoiKind; x: number; z: number; y?: number; sx?: number; sz?: number; facing: number; node: number; lamp?: number }
 /** How likely each kind of place is picked, per place. */
 const PICK: Record<PoiKind, number> = { shop: 1, board: 0.9, fountain: 0.45, chat: 0.5, seat: 0.8, view: 0.35 };
 interface Exit { x: number; z: number; node: number; pier: boolean }
@@ -275,7 +277,7 @@ export const KEEPERS: Record<string, KeeperInfo> = {
 
 // ───────────────────────── the town's people ─────────────────────────
 
-interface Person { c: Character; crate?: THREE.Mesh; rod?: THREE.Object3D; pole?: THREE.Object3D; yaw: number; last: THREE.Vector3 }
+interface Person { c: Character; crate?: THREE.Mesh; rod?: THREE.Object3D; pole?: THREE.Object3D; yaw: number; last: THREE.Vector3; dx: number; dz: number }
 
 export interface FolkOptions { dayMs: number; spots: TownSpot[] }
 
@@ -300,6 +302,9 @@ export class Folk {
   private gulls: Gull[] = [];
   private dayMs: number;
   private lastRushIdx = NaN;
+  /** When the lamplighter lights each lamp this evening (sea clock ms). */
+  private lampAt: number[] = [];
+  private you = new THREE.Vector3(1e9, 0, 1e9);
 
   constructor(opts: FolkOptions) {
     this.dayMs = opts.dayMs;
@@ -310,7 +315,7 @@ export class Folk {
       c.bake();
       c.root.visible = false;
       this.group.add(c.root);
-      return { c, yaw: 0, last: new THREE.Vector3() };
+      return { c, yaw: 0, last: new THREE.Vector3(), dx: 0, dz: 0 };
     };
     for (let i = 0; i < WALKERS; i++) { this.walkers.push(person(i)); this.plans.push({ s: NaN, plan: null }); }
 
@@ -406,6 +411,8 @@ export class Folk {
       for (const z of [64.2, 65.6, 67.2, 69.5]) g.add(px, z);
       for (let z = 73; z <= 109; z += 4) g.add(px, z);
     }
+    // Waypoints pieces mark, like the gap in a garden wall.
+    for (const sp of spots) if (sp.id.startsWith('way:')) g.add(sp.pos.x - HUB.x, sp.pos.z - HUB.z);
     g.link(7.5);
     g.keepConnected(HUB.x, HUB.z + 10);
 
@@ -585,13 +592,14 @@ export class Folk {
     if (!home || home.node < 0) return null;
     // Stand by each lamp, nearest first.
     const stops: Poi[] = [];
-    for (const [lx, lz] of HAVEN_LAMPS) {
+    this.lampAt = HAVEN_LAMPS.map(() => NaN);
+    for (const [lamp, [lx, lz]] of HAVEN_LAMPS.entries()) {
       const x = HUB.x + lx, z = HUB.z + lz;
       const near = this.g.nodes.map((n, i) => ({ n, i, d: Math.hypot(n.x - x, n.z - z) })).filter((o) => o.d < 12).sort((a, b) => a.d - b.d);
       for (const { n, i, d } of near.slice(0, 6)) {
         const sx = x + ((n.x - x) / d) * 0.95, sz = z + ((n.z - z) / d) * 0.95;
         if (blocked(sx, sz) || !clearLine(sx, sz, n.x, n.z)) continue;
-        stops.push({ kind: 'view', x: sx, z: sz, facing: yawTo(x - sx, z - sz), node: i });
+        stops.push({ kind: 'view', x: sx, z: sz, facing: yawTo(x - sx, z - sz), node: i, lamp });
         break;
       }
     }
@@ -615,10 +623,64 @@ export class Folk {
     tour.forEach((p, k) => {
       t = walkSegs(segs, legs[k], t, v, 0);
       segs.push({ t0: t, t1: t + dwell, ax: p.x, az: p.z, bx: p.x, bz: p.z, poi: p });
+      // The wick touches the lamp a moment after the pole goes up.
+      if (p.lamp !== undefined) this.lampAt[p.lamp] = t + LIGHT_AFTER;
       t += dwell;
     });
     t = walkSegs(segs, legs[legs.length - 1], t, v, 0);
     return { segs, t0: start, t1: t, speed: v };
+  }
+
+  /**
+   * How lit lamp k (HAVEN_LAMPS order) is: unlit from late afternoon until the lamplighter
+   * reaches it, then lit for the night. undefined: it simply follows night and day.
+   */
+  lampLight(k: number, clock: number, night: number): number | undefined {
+    const plan = this.lighterPlan, at = this.lampAt[k];
+    if (!plan || !Number.isFinite(at)) return undefined;
+    const dayEnd = (Math.floor(plan.t0 / this.dayMs) + 1) * this.dayMs;
+    if (clock < plan.t0 - 0.08 * this.dayMs || clock >= dayEnd) return undefined;
+    if (clock < at) return 0;
+    return Math.max(night, Math.min(1, 0.6 + (clock - at) / 1500));
+  }
+
+  /** Step out of the local player's way. A nudge you see on your own screen only. */
+  private dodge(p: Person, x: number, z: number, dt: number, hx: number, hz: number): [number, number] {
+    const you = this.you;
+    const ux = x - you.x, uz = z - you.z;
+    const d = Math.hypot(ux, uz);
+    let tx = 0, tz = 0;
+    if (d < 1.9 && d > 1e-3 && Math.abs(you.y - ground(x, z)) < 1.6) {
+      const k = Math.min(0.9, (1.9 - d) * 0.8);
+      const hl = Math.hypot(hx, hz);
+      if (hl > 1e-3) {
+        // Walking: sidestep to whichever side you're not on.
+        const nx = -hz / hl, nz = hx / hl;
+        const side = ux * nx + uz * nz >= 0 ? 1 : -1;
+        tx = nx * side * k + (ux / d) * k * 0.3;
+        tz = nz * side * k + (uz / d) * k * 0.3;
+      } else { tx = (ux / d) * k * 0.7; tz = (uz / d) * k * 0.7; }
+      if (blocked(x + tx, z + tz)) { tx = 0; tz = 0; }
+    }
+    const f = Math.min(1, dt * 5);
+    p.dx += (tx - p.dx) * f; p.dz += (tz - p.dz) * f;
+    return [x + p.dx, z + p.dz];
+  }
+
+  /** Keep the local player from walking through anyone: push them out of a person's way. */
+  pushOut(pos: THREE.Vector3) {
+    if (!this.group.visible) return;
+    const R = 0.6;
+    const all: Person[] = [...this.walkers, ...this.dock, this.lighter, this.fisher, ...this.patrons.map((q) => q.p)];
+    for (const p of all) {
+      const r = p.c.root;
+      if (!r.visible || Math.abs(pos.y - r.position.y) > 1.6) continue;
+      const dx = pos.x - r.position.x, dz = pos.z - r.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= R) continue;
+      const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
+      pos.x = r.position.x + nx * R; pos.z = r.position.z + nz * R;
+    }
   }
 
   /** Put a person where a plan says they are at time t. Returns false if they're not out. */
@@ -632,14 +694,16 @@ export class Folk {
     const root = p.c.root;
     if (seg.poi) {
       const sit = seg.poi.kind === 'seat';
-      const x = sit ? seg.poi.sx! : seg.ax + (seg.jx ?? 0), z = sit ? seg.poi.sz! : seg.az + (seg.jz ?? 0);
+      let x = sit ? seg.poi.sx! : seg.ax + (seg.jx ?? 0), z = sit ? seg.poi.sz! : seg.az + (seg.jz ?? 0);
+      if (!sit) [x, z] = this.dodge(p, x, z, dt, 0, 0);
       root.position.set(x, sit && seg.poi.y !== undefined ? seg.poi.y : ground(x, z), z);
       p.yaw = turn(p.yaw, seg.poi.facing, dt * 4);
       root.rotation.y = p.yaw;
       p.c.animate(dt, { speed: 0, sit, pole: !!p.pole && t - seg.t0 < 2200 });
       if (p.pole) p.pole.rotation.x = t - seg.t0 < 2200 ? -1.1 : -0.25;
     } else {
-      const x = seg.ax + (seg.bx - seg.ax) * f, z = seg.az + (seg.bz - seg.az) * f;
+      let x = seg.ax + (seg.bx - seg.ax) * f, z = seg.az + (seg.bz - seg.az) * f;
+      [x, z] = this.dodge(p, x, z, dt, seg.bx - seg.ax, seg.bz - seg.az);
       root.position.set(x, ground(x, z), z);
       p.yaw = turn(p.yaw, yawTo(seg.bx - seg.ax, seg.bz - seg.az), dt * 8);
       root.rotation.y = p.yaw;
@@ -655,6 +719,7 @@ export class Folk {
    */
   update(dt: number, clock: number, you: THREE.Vector3, eye: THREE.Vector3) {
     const dT = this.dT(clock);
+    this.you.copy(you);
     const hubD = Math.hypot(eye.x - HUB.x, eye.z - HUB.z);
     const awake = hubD < HUB.r * 2.2;
     this.group.visible = awake;
