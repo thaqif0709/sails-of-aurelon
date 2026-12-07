@@ -37,7 +37,8 @@ export interface MonsterRig {
   root: THREE.Group;
   /** Rough hit radius in metres. */
   radius: number;
-  animate(dt: number, time: number, pose: MonsterPose, poseTime: number): void;
+  /** `attack` names the attack being wound up or made, for monsters whose attacks look different. */
+  animate(dt: number, time: number, pose: MonsterPose, poseTime: number, attack?: string): void;
 }
 
 export interface MonsterModule { info: MonsterInfo; build(): MonsterRig }

@@ -10,7 +10,7 @@
 import { terrainHeight, safeAt, SAFE_ZONES } from './terrain.ts';
 import { WRECKS, type Spot } from './sites.ts';
 
-export type MonsterKind = 'knellbloom' | 'gallowmane' | 'vesperwick' | 'wreckback';
+export type MonsterKind = 'knellbloom' | 'gallowmane' | 'vesperwick' | 'wreckback' | 'hushveil';
 export type Pose = 'idle' | 'move' | 'tell' | 'attack' | 'hurt' | 'dead';
 export const POSE_LIST: Pose[] = ['idle', 'move', 'tell', 'attack', 'hurt', 'dead'];
 
@@ -21,6 +21,7 @@ export type MonsterEvent =
   | { e: 'hurt'; mon: number; prey: number; dmg: number }
   | { e: 'ram'; mon: number; prey: number; dmg: number }
   | { e: 'flare'; mon: number }
+  | { e: 'ink'; mon: number }
   | { e: 'struck'; mon: number; by: number; dmg: number }
   | { e: 'kill'; mon: number; by: number[] };
 
@@ -81,6 +82,14 @@ export const SPECS: Record<MonsterKind, Spec> = {
       { id: 'barnaclegold', name: 'Barnacled gold', value: 70, blurb: 'Coins of Aurelon, grown into its shell.' },
     ],
   },
+  hushveil: {
+    name: 'Hushveil', title: 'the Ink Abbot', hp: 36, radius: 4.5, aggro: 30, leash: 34, speed: 3.6, layer: 'mid', huntsShips: false, stand: 10,
+    loot: [
+      { id: 'abbotseye', name: "Abbot's eye", value: 360, blurb: 'A golden lens the size of a dinner plate. It still follows you round the room.' },
+      { id: 'inkpearl', name: 'Ink pearl', value: 130, blurb: 'A black pearl from its ink sac. Scribes say one will fill a library.' },
+      { id: 'votivehook', name: 'Votive hook', value: 55, blurb: 'A brass-bright hook from a feeding arm, shaped like a shrine lamp bracket.' },
+    ],
+  },
 };
 
 const merryWidow = WRECKS.find((w) => w.name === 'The Merry Widow')!.pos;
@@ -97,6 +106,8 @@ export const MONSTER_HOMES: { kind: MonsterKind; home: Spot }[] = [
   { kind: 'vesperwick', home: { x: saltglass.x - 14, y: terrainHeight(saltglass.x - 14, saltglass.z + 10) + 2.2, z: saltglass.z + 10 } },
   // The walking wreck keeps to the sand by the Sorrowmere.
   { kind: 'wreckback', home: { x: sorrowmere.x - 10, y: terrainHeight(sorrowmere.x - 10, sorrowmere.z + 10) + 2, z: sorrowmere.z + 10 } },
+  // The abbot keeps its vigil in the deep water east of Lantern Cay's shrine.
+  { kind: 'hushveil', home: { x: 612, y: -13, z: -105 } },
 ];
 
 /** Every item the monsters drop, for the shops and the save. */
@@ -130,6 +141,8 @@ class Monster {
   roam = Math.random() * 6;
   turn = 0;
   hitters = new Set<number>();
+  /** The depth it wants to hold while hunting, for those that follow divers up and down. */
+  depth = NaN;
 
   constructor(id: number, kind: MonsterKind, home: Spot) {
     this.id = id;
@@ -162,6 +175,10 @@ const ATTACKS: Record<string, Attack> = {
   hammer: { name: 'Keel Hammer', tell: 1.0, act: 0.3, exposed: 4 },
   broadside: { name: 'Silt Broadside', tell: 1.0, act: 0.4 },
   charge: { name: 'Splinter Charge', tell: 0.9, act: 1.2 },
+  // Hushveil
+  shroud: { name: 'Ink Shroud', tell: 1.4, act: 3.2, exposed: 2.5 },
+  grasp: { name: 'Votive Grasp', tell: 0.9, act: 0.5 },
+  bolt: { name: 'Hood Bolt', tell: 1.0, act: 1.1 },
 };
 
 export class MonsterPack {
@@ -244,6 +261,7 @@ export class MonsterPack {
       if (target) { m.target = target.id; m.cooldown = Math.max(m.cooldown, 1.5); }
     }
 
+    m.depth = target && m.kind === 'hushveil' && (m.pose === 'idle' || m.pose === 'move') ? target.y : m.pose === 'idle' ? NaN : m.depth;
     let goalX = m.x, goalZ = m.z, speed = 0;
     switch (m.pose) {
       case 'idle':
@@ -273,7 +291,7 @@ export class MonsterPack {
       }
       case 'tell': {
         // Winding up: it stops and faces its prey (the game shows the warning).
-        if (target && m.kind !== 'wreckback') m.aim = { x: target.x, y: target.y, z: target.z };
+        if (target && m.kind !== 'wreckback' && m.attack !== ATTACKS.grasp && m.attack !== ATTACKS.bolt) m.aim = { x: target.x, y: target.y, z: target.z };
         this.faceTo(m, m.aim.x - m.x, m.aim.z - m.z, dt * 5);
         if (m.timer <= 0) {
           m.pose = 'attack';
@@ -339,6 +357,10 @@ export class MonsterPack {
         if (d > 15) return null;
         if (near(8).length >= 2) return 'broadside';
         return d > 8 ? 'charge' : 'hammer';
+      case 'hushveil':
+        if (d > 20) return null;
+        if (near(11).length >= 2 || Math.random() < 0.3) return 'shroud';
+        return d > 11 ? 'bolt' : 'grasp';
     }
   }
 
@@ -406,6 +428,19 @@ export class MonsterPack {
         m.vx = (dx / l) * 12; m.vz = (dz / l) * 12;
         break;
       }
+      case 'shroud':
+        out.push({ e: 'ink', mon: m.id });
+        break;
+      case 'grasp':
+        // The two long arms snap shut on where its prey was when it wound up.
+        this.hurtAll(m, prey, (p) => d3(p, m.aim.x, m.aim.y, m.aim.z) < 3.5, 25, out);
+        break;
+      case 'bolt': {
+        // Jets hood-first through where its prey was, well past it.
+        const dx = m.aim.x - m.x, dz = m.aim.z - m.z, l = Math.hypot(dx, dz) || 1;
+        m.vx = (dx / l) * 16; m.vz = (dz / l) * 16;
+        break;
+      }
     }
   }
 
@@ -443,6 +478,17 @@ export class MonsterPack {
       case 'charge':
         this.hurtAll(m, prey, (p) => d3(p) < 3.2, 20, out);
         break;
+      case 'shroud':
+        // A cloud of stinging ink 12 m across: every breath of it bites, so swim clear.
+        if (every(0.8)) {
+          m.hitOnce.clear();
+          this.hurtAll(m, prey, (p) => d3(p) < 12, 7, out);
+        }
+        break;
+      case 'bolt':
+        this.hurtAll(m, prey, (p) => d3(p) < 4, 18, out);
+        if (m.pulse > 0.7) { m.vx *= Math.max(0, 1 - dt * 5); m.vz *= Math.max(0, 1 - dt * 5); }
+        break;
     }
   }
 
@@ -472,6 +518,7 @@ export class MonsterPack {
     let want: number;
     if (m.spec.layer === 'surface') want = m.home.y;
     else if (m.spec.layer === 'floor') want = g + (m.home.y - terrainHeight(m.home.x, m.home.z));
+    else if (isFinite(m.depth)) want = Math.max(g + 5, Math.min(-4, m.depth));
     else want = Math.max(g + 6, Math.min(-8, m.home.y + Math.sin(m.roam * 3) * 1.5));
     m.y += (want - m.y) * Math.min(1, dt * 2);
   }

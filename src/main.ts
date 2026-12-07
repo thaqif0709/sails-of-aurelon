@@ -530,7 +530,7 @@ const sharks = new Sharks({
 scene.add(sharks.group);
 
 // The great sea monsters, shared like the sharks: a whole crew fights the same beast.
-const warnEl = $('warn'), flareEl = $('flare');
+const warnEl = $('warn'), flareEl = $('flare'), inkEl = $('ink');
 let warnT = 0;
 const monsters = new Monsters({
   send: (m) => link.send(m),
@@ -550,6 +550,12 @@ const monsters = new Monsters({
     flareEl.classList.remove('on');
     void flareEl.offsetWidth;
     flareEl.classList.add('on');
+  },
+  onInk: (p) => {
+    if (p.distanceTo(player.world) > 16) return;
+    inkEl.classList.remove('on');
+    void inkEl.offsetWidth;
+    inkEl.classList.add('on');
   },
   onStruck: (mine, exposed) => { if (mine && exposed) feed('A telling strike! (double damage)', 'gold'); },
   onKill: (mine, name, p) => {

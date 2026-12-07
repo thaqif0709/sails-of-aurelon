@@ -42,8 +42,9 @@ near them. **Each great sea monster is a bell's guardian**, and slaying it gives
 - **Gallowmane**, the Wake-Weaver: swallowed a bell-key; that's why it hunts ships. (Exists.)
 - **Vesperwick**, the Drowned Beacon: guards the bell that lit the city. (Exists.)
 - **Wreckback**, the Galleon That Walks: Vane's sister ship, carrying the bell her crew stole. (Exists.)
-- Three more to build, one each for Lantern Cay, the Old Spire and Driftwood Atoll.
-  (Decided: keep all seven bells, so three new monsters are needed.)
+- **Hushveil**, the Ink Abbot: a hooded cuttlefish keeping vigil over Lantern Cay's sunken shrine bell. (Exists.)
+- Two more to build, one each for the Old Spire and Driftwood Atoll.
+  (Decided: keep all seven bells.)
 
 Bell-keys are per player, so everyone in a crew who struck the monster gets one.
 Each key rings a note at the Shard; collecting all seven is the gate to Act III.

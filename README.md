@@ -132,7 +132,7 @@ Every voyage starts in Tidehaven's harbour, west of Dawnwatch. It is the meeting
 
 ### Sea monsters
 
-Four great monsters haunt the sea. Each is meant for a crew of three or four, and the whole sea fights the same one: the sea server runs them like the sharks.
+Five great monsters haunt the sea. Each is meant for a crew of three or four, and the whole sea fights the same one: the sea server runs them like the sharks.
 
 | Monster | Where | How it fights |
 | --- | --- | --- |
@@ -140,6 +140,7 @@ Four great monsters haunt the sea. Each is meant for a crew of three or four, an
 | **Gallowmane**, the Wake-Weaver | The open channel between Dawnwatch, Palm Key and Lantern Cay, at the surface | Hunts ships as well as swimmers. Bellows Strike bites one sailor; Wake Noose coils the hull and crushes it; Fluke Scythe sweeps the deck. |
 | **Vesperwick**, the Drowned Beacon | The floor of the Saltglass Deep, 45 m down (you need the best pressure suit) | Tidal Gulp lunges 12 m at its prey; Stern Lash punishes anyone behind it; Snuff and Flare blinds everyone nearby. |
 | **Wreckback**, the Galleon That Walks | The sand beside the Sorrowmere wreck, about 25 m down | Keel Hammer smashes where you stood (then its claw is stuck); Silt Broadside hits everyone close; Splinter Charge runs a straight lane. |
+| **Hushveil**, the Ink Abbot | Mid-water in the deep east of Lantern Cay; it follows divers up and down | Ink Shroud: a stinging, blinding cloud 12 m across for three seconds (swim straight out), then it hangs spent for 2.5 s. Votive Grasp: two long arms snap shut where you were. Hood Bolt: it jets straight through where you were. |
 
 Every attack has a warning: the monster's name and the attack's name flash on screen, and the monster winds up for about a second. Get clear then. After some attacks the monster is **exposed** (its health bar turns gold) and strikes do double damage. Everyone who struck a monster gets its three trophies when it dies; the curio dealer in Tidehaven buys them. A slain monster returns after five minutes.
 

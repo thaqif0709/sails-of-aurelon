@@ -7,6 +7,7 @@ import knellbloom from './monsters/knellbloom';
 import gallowmane from './monsters/gallowmane';
 import vesperwick from './monsters/vesperwick';
 import wreckback from './monsters/wreckback';
+import hushveil from './monsters/hushveil';
 import { MonsterPack, MONSTER_HOMES, POSE_LIST, SPECS, type MonsterEvent, type MonsterKind, type MonsterSnap, type Pose } from '../shared/monsters';
 
 /**
@@ -15,7 +16,7 @@ import { MonsterPack, MONSTER_HOMES, POSE_LIST, SPECS, type MonsterEvent, type M
  * this runs the same brains itself.
  */
 
-const MODULES: Record<MonsterKind, MonsterModule> = { knellbloom, gallowmane, vesperwick, wreckback };
+const MODULES: Record<MonsterKind, MonsterModule> = { knellbloom, gallowmane, vesperwick, wreckback, hushveil };
 const DELAY = 120;
 
 interface Snap { t: number; s: MonsterSnap }
@@ -30,6 +31,8 @@ class MonsterView {
   poseT = 0;
   hp: number;
   exposed = false;
+  /** The attack it last wound up. */
+  attack = '';
   visible = true;
   /** How far the model's lowest point sits below its origin, and its middle above it. */
   private foot: number;
@@ -65,7 +68,7 @@ class MonsterView {
     root.rotation.y = yaw;
     root.visible = this.visible;
     this.pos.set(x, py + this.mid, z);
-    if (this.visible) this.rig.animate(dt, time, this.pose, this.poseT);
+    if (this.visible) this.rig.animate(dt, time, this.pose, this.poseT, this.attack);
   }
 }
 
@@ -82,6 +85,8 @@ export interface MonsterHooks {
   onRam(dmg: number): void;
   /** A blinding flash from the Vesperwick's lanterns. */
   onFlare(pos: THREE.Vector3): void;
+  /** The Hushveil lets go its ink: the water goes dark for anyone close. */
+  onInk(pos: THREE.Vector3): void;
   onStruck(mine: boolean, exposed: boolean): void;
   onKill(mine: boolean, name: string, pos: THREE.Vector3): void;
   onLoot(items: string[], bestiary: string): void;
@@ -90,6 +95,7 @@ export interface MonsterHooks {
 export const ATTACK_NAMES: Record<string, string> = {
   toll: 'The Toll', chimes: 'Reaping Chimes', strike: 'Bellows Strike', noose: 'Wake Noose', fluke: 'Fluke Scythe',
   gulp: 'Tidal Gulp', lash: 'Stern Lash', flare: 'Snuff and Flare', hammer: 'Keel Hammer', broadside: 'Silt Broadside', charge: 'Splinter Charge',
+  shroud: 'Ink Shroud', grasp: 'Votive Grasp', bolt: 'Hood Bolt',
 };
 
 export class Monsters {
@@ -136,10 +142,11 @@ export class Monsters {
       const v = this.views[ev.mon];
       if (!v) continue;
       const spec = SPECS[v.kind];
-      if (ev.e === 'tell') this.hooks.onTell(spec.name, ATTACK_NAMES[ev.attack] ?? ev.attack, v.pos);
+      if (ev.e === 'tell') { v.attack = ev.attack; this.hooks.onTell(spec.name, ATTACK_NAMES[ev.attack] ?? ev.attack, v.pos); }
       else if (ev.e === 'hurt') { if (ev.prey === me) this.hooks.onHurt(ev.dmg); }
       else if (ev.e === 'ram') { if (ev.prey === me) this.hooks.onRam(ev.dmg); }
       else if (ev.e === 'flare') this.hooks.onFlare(v.pos);
+      else if (ev.e === 'ink') this.hooks.onInk(v.pos);
       else if (ev.e === 'struck') this.hooks.onStruck(ev.by === me, ev.dmg > 3);
       else if (ev.e === 'kill') {
         const mine = ev.by.includes(me);

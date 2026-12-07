@@ -315,6 +315,9 @@ input[type=password] { display: block; width: 100%; padding: 7px 9px; font: inhe
 #warn.on { opacity: 1; animation: tip-pulse .25s infinite alternate; }
 #flare { position: absolute; inset: 0; background: #fffbe8; opacity: 0; pointer-events: none; }
 #flare.on { animation: flare 3s ease-out; }
+#ink { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, rgba(8,6,18,.55), rgba(4,3,10,.97) 70%); opacity: 0; pointer-events: none; }
+#ink.on { animation: ink 4s ease-out; }
+@keyframes ink { 0% { opacity: 0; } 8% { opacity: 1; } 70% { opacity: .9; } 100% { opacity: 0; } }
 @keyframes flare { 0% { opacity: 0; } 4% { opacity: 1; } 55% { opacity: .85; } 100% { opacity: 0; } }
 
 /* ── The starter voyage ── */
