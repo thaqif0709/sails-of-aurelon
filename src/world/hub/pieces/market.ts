@@ -236,6 +236,99 @@ function sign(g: Geo, x: number, y: number, z: number, border: string, icon: (g:
   g.pop();
 }
 
+
+// ───────────────────────── fountain water ─────────────────────────
+
+const WATER_GLSL = /* glsl */ `
+uniform float uTime;
+varying vec3 vWaterP;
+float wHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float wNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+`;
+
+/**
+ * A pool's surface: deeper blue toward the middle, drifting caustic lines, ripples
+ * spreading from where each stream lands, and foam along the rim.
+ * `rim` is the pool's radius; `hits` are the landing points (x, z), up to four.
+ */
+function poolMaterial(rim: number, hits: [number, number][], inner = 0): THREE.MeshToonMaterial {
+  const m = toonMaterial({ color: '#ffffff', emissive: '#0c2a34' });
+  const uTime = { value: 0 };
+  m.userData.uTime = uTime;
+  const hitSrc = [0, 1, 2, 3].map((k) => {
+    const h = hits[k];
+    return h ? `vec2(${h[0].toFixed(3)}, ${h[1].toFixed(3)})` : 'vec2(999.0)';
+  }).join(', ');
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWaterP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterP = transformed;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + WATER_GLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec2 q = vWaterP.xz;
+        float r = length(q);
+        vec3 deep = vec3(0.16, 0.52, 0.66), shallow = vec3(0.36, 0.76, 0.86);
+        vec3 col = mix(shallow, deep, smoothstep(${rim.toFixed(2)}, ${(inner + 0.3).toFixed(2)}, r));
+        // Caustics: two drifting, warped line fields; bright where they cross.
+        vec2 w = q * 2.2 + vec2(wNoise(q * 1.3 + uTime * 0.25), wNoise(q * 1.3 - uTime * 0.2)) * 1.6;
+        float c1 = abs(sin(w.x * 3.1 + uTime * 0.9)), c2 = abs(sin(w.y * 2.7 - uTime * 0.7));
+        float caus = pow(1.0 - min(c1, c2), 6.0);
+        col += vec3(0.55, 0.85, 0.9) * caus * 0.45;
+        // Ripples from each stream.
+        vec2 hits[4] = vec2[4](${hitSrc});
+        float rip = 0.0;
+        for (int k = 0; k < 4; k++) {
+          float d = length(q - hits[k]);
+          float ring = sin(d * 22.0 - uTime * 9.0 - float(k) * 1.7);
+          rip += smoothstep(0.55, 1.0, ring) * exp(-d * 2.2);
+          rip += smoothstep(0.16, 0.0, d) * 0.8; // the white churn right where it lands
+        }
+        col = mix(col, vec3(0.92, 0.99, 1.0), clamp(rip, 0.0, 1.0) * 0.75);
+        // Foam along the rim and around the pedestal, gently breathing.
+        float edge = smoothstep(${(rim - 0.18).toFixed(2)}, ${rim.toFixed(2)}, r * (1.0 + 0.03 * sin(atan(q.y, q.x) * 9.0 + uTime * 2.0)));
+        ${inner > 0 ? `edge = max(edge, smoothstep(${(inner + 0.16).toFixed(2)}, ${inner.toFixed(2)}, r));` : ''}
+        col = mix(col, vec3(0.9, 0.97, 1.0), edge * (0.55 + 0.2 * wNoise(q * 6.0 + uTime)));
+        // A glint of sky.
+        col += vec3(0.25) * smoothstep(0.78, 0.95, wNoise(q * 3.0 + vec2(uTime * 0.4, 0.0)));
+        diffuseColor.rgb = col;
+      }`);
+  };
+  m.customProgramCacheKey = () => `pool-${rim}-${inner}-${hitSrc}`;
+  return m;
+}
+
+/** A falling stream: a tube with bright bands racing down it. */
+const STREAM_MAT = (() => {
+  const m = toonMaterial({ color: '#ffffff', emissive: '#1a4a58', transparent: true, opacity: 0.85, depthWrite: false });
+  const uTime = { value: 0 };
+  m.userData.uTime = uTime;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vStreamUv;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvStreamUv = uv;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vStreamUv;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float along = vStreamUv.x, round = vStreamUv.y;
+        float band = smoothstep(0.55, 1.0, sin(along * 40.0 - uTime * 16.0 + sin(round * 6.283) * 1.5));
+        float sheen = smoothstep(0.6, 1.0, sin(round * 6.283 + 1.0));
+        diffuseColor.rgb = mix(vec3(0.42, 0.8, 0.9), vec3(0.95, 1.0, 1.0), clamp(band * 0.7 + sheen * 0.5, 0.0, 1.0));
+        diffuseColor.a *= 0.75 + 0.25 * band;
+      }`);
+  };
+  m.customProgramCacheKey = () => 'fountain-stream';
+  return m;
+})();
+
 // ───────────────────────── fountain ─────────────────────────
 
 function fountain(): HubPiece {
@@ -300,11 +393,44 @@ function fountain(): HubPiece {
   star(glow, GOLD, sxp, syp, 0, 0.5, 0.3);
   glow.gem('#fff2b0', 0.2, sxp, syp, 0, 1, 1, 0.9);
 
-  const drops = instances(DROP_GEO, 4 * 7 + 4, '#bfeaf6');
+  // The water: a moving surface in the basin and the bowl, four arcing streams, and splashes.
+  const SPOUT_R = 1.62, LAND_R = 2.37, SPOUT_Y = 2.14, POOL_Y = 0.385;
+  const arc = (t: number) => ({ r: SPOUT_R + 0.75 * t, y: SPOUT_Y + 0.25 * t - 2.0 * t * t + (t > 0.98 ? -0.05 : 0) });
+  const hits: [number, number][] = [];
+  const streams: THREE.Mesh[] = [];
+  for (let s = 0; s < 4; s++) {
+    const a = Math.PI / 4 + (s * Math.PI) / 2, sx = Math.sin(a), cz = Math.cos(a);
+    hits.push([sx * LAND_R, cz * LAND_R]);
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 16; k++) { const { r, y } = arc(k / 16); pts.push(new THREE.Vector3(sx * r, y, cz * r)); }
+    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.055, 6, false);
+    // Thicker at the lip, thinning as it falls.
+    const pos = tube.getAttribute('position'), uv = tube.getAttribute('uv');
+    const centre = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      const t = uv.getX(i);
+      const { r, y } = arc(t);
+      centre.set(sx * r, y, cz * r);
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i).sub(centre).multiplyScalar(1.5 - 0.7 * t);
+      pos.setXYZ(i, centre.x + v.x, centre.y + v.y, centre.z + v.z);
+    }
+    tube.computeVertexNormals();
+    const mesh = new THREE.Mesh(tube, STREAM_MAT);
+    mesh.renderOrder = 2;
+    streams.push(mesh);
+  }
+  const basinR = RO - wallT - 0.04;
+  const basinMat = poolMaterial(basinR, hits, 1.0);
+  const basin = new THREE.Mesh(new THREE.CircleGeometry(basinR, 8, Math.PI / 8).rotateX(-Math.PI / 2), basinMat);
+  basin.position.y = POOL_Y;
+  const bowlMat = poolMaterial(1.3, [[0, 0]], 0.66);
+  const bowl = new THREE.Mesh(new THREE.CircleGeometry(1.3, 8, Math.PI / 8).rotateX(-Math.PI / 2), bowlMat);
+  bowl.position.y = 2.235;
+  const drops = instances(DROP_GEO, 4 * 6 + 4, '#dff6ff');
   const rings = instances(RING_GEO, 10, FOAM);
   const halo = glowSprite(HALO, 2.6);
   halo.position.set(sxp, syp, 0);
-  for (const m of [g.mesh(MAT), glow.mesh(GLOW), drops, rings, halo]) if (m) p.group.add(m);
+  for (const m of [g.mesh(MAT), glow.mesh(GLOW), drops, rings, halo, basin, bowl, ...streams]) if (m) p.group.add(m);
 
   p.circles.push({ x: 0, z: 0, r: 1.15, y0: 0, y1: 5.7 });
   p.spots.push({ id: 'use:fountain', x: 0, y: 0, z: 4.4, facing: 0 });
@@ -313,25 +439,29 @@ function fountain(): HubPiece {
   const animate = (time: number): void => {
     for (let s = 0; s < 4; s++) {
       const a = Math.PI / 4 + (s * Math.PI) / 2, sx = Math.sin(a), cz = Math.cos(a);
-      for (let k = 0; k < 7; k++) {
-        const t = (time * 0.85 + k / 7 + s * 0.13) % 1;
-        const r = 1.62 + 0.75 * t, y = 2.14 + 0.25 * t - 2.0 * t * t;
-        place(drops, s * 7 + k, sx * r, y, cz * r, 0.085, 0.17 + 0.1 * t, 0.085);
+      // Splashes: droplets kicked up where the stream lands, each on its own little arc.
+      for (let k = 0; k < 6; k++) {
+        const t = (time * 1.6 + k / 6 + s * 0.17) % 1;
+        const ang = a + (k - 2.5) * 0.9 + Math.sin(k * 7.1 + s) * 0.3;
+        const out = 0.05 + 0.32 * t;
+        const y = 0.39 + (0.42 + 0.12 * Math.sin(k * 3.3)) * 4 * t * (1 - t);
+        const sz = 0.045 * (1 - t * 0.6);
+        place(drops, s * 6 + k, sx * 2.37 + Math.sin(ang) * out, y, cz * 2.37 + Math.cos(ang) * out, sz, sz * 1.6, sz);
       }
       for (let k = 0; k < 2; k++) {
         const t = (time * 0.7 + k / 2 + s * 0.21) % 1;
         const sc = 0.2 + 0.75 * t;
-        place(rings, s * 2 + k, sx * 2.37, 0.385 + k * 0.002, cz * 2.37, sc, 1, sc);
+        place(rings, s * 2 + k, sx * 2.37, 0.392 + k * 0.002, cz * 2.37, sc, 1, sc);
         rings.setColorAt(s * 2 + k, TC.copy(foam).lerp(water, t * t));
       }
       // the little spray that carries the star
       const t = (time * 1.3 + s / 4) % 1;
-      place(drops, 28 + s, px[6] + 0.3 * t + 0.02, py[6] + 0.1 + 0.42 * t, (s % 2 ? 0.05 : -0.05) * t, 0.05, 0.1, 0.05);
+      place(drops, 24 + s, px[6] + 0.3 * t + 0.02, py[6] + 0.1 + 0.42 * t, (s % 2 ? 0.05 : -0.05) * t, 0.05, 0.1, 0.05);
     }
     for (let k = 0; k < 2; k++) {
       const t = (time * 0.35 + k / 2) % 1;
       const sc = 1.25 + 1.5 * t;
-      place(rings, 8 + k, 0, 0.383, 0, sc, 1, sc);
+      place(rings, 8 + k, 0, 0.39, 0, sc, 1, sc);
       rings.setColorAt(8 + k, TC.copy(foam).lerp(water, 0.3 + 0.7 * t));
     }
     drops.instanceMatrix.needsUpdate = true;
@@ -340,7 +470,11 @@ function fountain(): HubPiece {
   };
   animate(0);
   drops.computeBoundingSphere(); rings.computeBoundingSphere();
-  p.update = (_dt, time, night) => { setNight(night, time); animate(time); };
+  p.update = (_dt, time, night) => {
+    setNight(night, time);
+    animate(time);
+    basinMat.userData.uTime.value = bowlMat.userData.uTime.value = STREAM_MAT.userData.uTime.value = time;
+  };
   return p;
 }
 

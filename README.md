@@ -67,7 +67,7 @@ On the title card, pick a name, tweak your captain (skin, hair colour and style:
 | Key | Action |
 | --- | --- |
 | WASD | Walk or swim. At the helm: W/S raise and lower the sail, A/D steer |
-| E | Take or leave the helm, board a ship from the water, open a chest, pry a clam, trade at a stall or counter, read a notice board |
+| E | Take or leave the helm, board a ship, open a chest, pry a clam, trade at a stall or counter, read a notice board, talk |
 | Space | Jump. Jump past the rail to go overboard |
 | Shift | Run, swim faster |
 | C or Ctrl | Dive from the surface, swim down underwater |
@@ -78,10 +78,26 @@ On the title card, pick a name, tweak your captain (skin, hair colour and style:
 | Right mouse | Spyglass |
 | G | Wave |
 | P | Photo mode (hides the HUD) |
-| M | Mute |
+| M | Sea chart (map) |
+| N | Mute |
 | Esc or Tab | Controls, settings (pixel size, graphics, volume), discovered islands, bestiary, satchel |
 
 With the sail furled, the ship rows slowly, which helps get off a beach.
+
+### The starter voyage
+
+A new captain starts on Tidehaven's east pier, beside **Wenna Cole**, the harbourmaster, with their sloop tied up alongside. Four short chapters teach the game:
+
+1. **A Berth in Tidehaven:** talk to Wenna, board your ship and sail to Dawnwatch to meet Marrow.
+2. **First Catch:** harpoon three fish or crabs and sell them to Marrow.
+3. **Down Among the Wrecks:** dive, then open the Gullwing's chest or pry a pearl. Marrow gives you his old pressure suit, and a page from a lost captain's log.
+4. **Tidehaven:** back in town, visit the outfitter, eat, see the shipwright, read the notice board, and bring the page to Wenna. The page opens the main story (sketched in [docs/STORY.md](docs/STORY.md), not built yet).
+
+The current goal shows at the left of the screen, as a gold diamond on the compass, as a marker over the place itself, and on the sea chart. Progress is saved to your account. Esc · *Skip it* turns the guide off (and *Take it up again* turns it back on).
+
+### The sea chart
+
+Press **M** for the chart: the Shallows drawn from the real terrain, with islands you haven't found yet hidden under fog. It shows you, your ship, the voyage goal, other sailors, Marrow's stall, the harbourmaster, and wrecks you've already looted. Wheel to zoom, drag to pan, M or Esc to close.
 
 On foot the camera looks over your right shoulder, so the crosshair sits beside your sailor rather than on them. On the title card, your captain stands under a soft spotlight while you dress them, so colours read true even at night.
 

@@ -5,7 +5,9 @@ import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { floraUniforms } from './world/flora';
 import { buildTown, type TownSpot } from './world/hub/town';
-import { HAVEN_LOTS } from './shared/terrain';
+import { HAVEN_LOTS, HAVEN_PIERS } from './shared/terrain';
+import { WRECKS } from './shared/sites';
+import { CHAPTERS, ALL, TOTAL, HARBOURMASTER, current as currentQuest, type QuestTarget, type QuestCheck, type Objective } from './game/quests';
 import { Folk, KEEPERS, RUSH_TEXT } from './world/hub/folk';
 import { bardPlaying, tuneAt, TUNE_MS } from './world/hub/tune';
 import { buildIslands, ISLANDS, VILLAGE, HUB, nearestIsland, terrainHeight, safeAt } from './world/islands';
@@ -30,6 +32,7 @@ import { addBoxSolid, addCircle } from './world/collide';
 import { toonMaterial } from './render/materials';
 import { lightPool } from './world/hub/glow';
 import { Account } from './net/account';
+import { SeaChart } from './ui/chart';
 
 // ───────────────────────── setup ─────────────────────────
 
@@ -248,14 +251,21 @@ function setSail() {
   hud.classList.remove('hidden');
   input.enabled = true;
   playing = true;
-  player.board(myRef, 0.6, 2.2);
-  player.camYaw = 0.5;
-  player.camPitch = -0.2;
+  if (save.quest.step === 0 && !save.quest.skipped) {
+    // A first voyage starts on the east pier, by the harbourmaster, with your sloop alongside.
+    moorAtPier();
+    player.standAt(new THREE.Vector3(PIER_X - 0.6, HAVEN_PIERS.top, HM_POS.z - 5), Math.atan2(-(HM_POS.x - PIER_X + 0.6), -5));
+    player.camPitch = -0.18;
+  } else {
+    player.board(myRef, 0.6, 2.2);
+    player.camYaw = 0.5;
+    player.camPitch = -0.2;
+  }
   if (params.get('offline') !== '1') link.connect(profile.name, lookPayload(), profile.sea);
-  toast('Dawnwatch', 'The Shallows', 4500);
+  toast('Tidehaven', 'The Shallows', 4500);
   $('help-tip').classList.add('pulse');
   window.setTimeout(() => $('help-tip').classList.remove('pulse'), 12000);
-  discovered.add('Dawnwatch');
+  discovered.add('Tidehaven');
   saveDiscovered();
 }
 
@@ -277,6 +287,7 @@ function openMenu(open: boolean) {
   input.enabled = !open && playing;
   if (open) {
     input.release();
+    renderQuestMenu();
     const list = $('discovered');
     list.innerHTML = '';
     const found = ISLANDS.filter((i) => discovered.has(i.name));
@@ -309,6 +320,14 @@ function openMenu(open: boolean) {
 $('menu-close').onclick = () => openMenu(false);
 window.addEventListener('keydown', (e) => {
   if (!playing) return;
+  if (talking()) {
+    if (['KeyE', 'Space', 'Enter'].includes(e.code)) { e.preventDefault(); nextTalk(); }
+    return;
+  }
+  if (!chartEl.classList.contains('hidden')) {
+    if (['Escape', 'Tab', 'KeyM'].includes(e.code)) { e.preventDefault(); openChart(false); }
+    return;
+  }
   if (!tradeEl.classList.contains('hidden') || !boardEl.classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'Tab' || e.code === 'KeyE') { e.preventDefault(); openTrade(false); openBoard(false); }
     return;
@@ -319,8 +338,12 @@ window.addEventListener('keydown', (e) => {
 // Esc while the pointer is locked only unlocks it (the browser eats the key), so treat
 // losing the lock during play as a request for the menu, the way most games pause.
 document.addEventListener('pointerlockchange', () => {
-  if (playing && !document.pointerLockElement && menuEl.classList.contains('hidden') && tradeEl.classList.contains('hidden') && blackoutT <= 0) openMenu(true);
+  if (playing && !document.pointerLockElement && !panelOpen() && blackoutT <= 0) openMenu(true);
 });
+/** Any screen over the game (menu, trade, notice board, chart, a conversation). */
+function panelOpen() {
+  return ['menu', 'trade', 'board', 'talk', 'chart'].some((id) => !$(id).classList.contains('hidden'));
+}
 const resButtons = [...document.querySelectorAll<HTMLButtonElement>('#res-seg button')];
 function setRes(h: number) {
   resHeight = h;
@@ -437,7 +460,7 @@ function logBestiary(name: string) {
 }
 
 const underwater = new Underwater({
-  pearl() { addItem('pearl'); audio.sfx('pearl'); persist(); },
+  pearl() { addItem('pearl'); audio.sfx('pearl'); persist(); questEvent('treasure'); },
   chest(site: WreckSite) {
     const gold = Math.floor((site.tier === 1 ? 40 : site.tier === 2 ? 100 : 190) * (0.8 + Math.random() * 0.5));
     save.gold += gold;
@@ -448,6 +471,7 @@ const underwater = new Underwater({
     audio.sfx('chest');
     toast(site.name, 'Treasure recovered', 3500);
     persist();
+    questEvent('treasure');
   },
 }, save.looted);
 scene.add(underwater.group);
@@ -519,6 +543,7 @@ harpoon.onCatch = (c) => {
   logBestiary(c.bestiary);
   audio.sfx('catch');
   persist();
+  questEvent('catch');
 };
 
 function applyUpgrades() {
@@ -689,7 +714,7 @@ const boardEl = $('board');
 function openBoard(open: boolean) {
   boardEl.classList.toggle('hidden', !open);
   input.enabled = !open && playing;
-  if (open) input.release();
+  if (open) { input.release(); questEvent('board'); }
 }
 $('board-close').onclick = () => openBoard(false);
 
@@ -699,7 +724,7 @@ function openTrade(open: boolean, id = shopId) {
   shopId = id;
   tradeEl.classList.toggle('hidden', !open);
   input.enabled = !open && playing;
-  if (open) { input.release(); renderTrade(); }
+  if (open) { input.release(); renderTrade(); questEvent(`shop:${id}`); }
 }
 /** What this keeper pays for one of an item, or 0 if they don't buy it. */
 function offer(shop: ShopDef, id: string): number {
@@ -802,6 +827,7 @@ function sellItems(ids: string[]) {
   feed(`+${g} gold`, 'gold');
   persist();
   renderTrade();
+  if (shopId === 'marrow') questEvent('sell:marrow');
 }
 function buffActive(id: BuffId) { return (save.buffs[id] ?? 0) > Date.now(); }
 function eat(id: string) {
@@ -815,6 +841,7 @@ function eat(id: string) {
   feed(`${f.name}${f.buffs.length ? ': ' + f.buffs.map((b) => BUFFS[b].name).join(', ') : ''}`, 'new');
   persist();
   renderTrade();
+  questEvent('eat');
 }
 $('trade-close').onclick = () => openTrade(false);
 
@@ -855,6 +882,253 @@ let sendAcc = 0;
 let titleT = 0;
 let phaseName = '';
 
+// ───────────────────────── the starter voyage ─────────────────────────
+
+// Wenna Cole, the harbourmaster, keeps the east pier, with the new captain's sloop tied up
+// alongside its end (bow out to sea), so a first voyage starts on the pier.
+const PIER_X = HUB.x + HAVEN_PIERS.xs[1];
+const HM_POS = new THREE.Vector3(PIER_X + 1.0, HAVEN_PIERS.top, HUB.z + 96);
+const MOOR = { x: PIER_X + HAVEN_PIERS.w / 2 + 3.2, z: HUB.z + 100, heading: Math.PI };
+const harbourmaster = new Character({ skin: 1, hair: 4, beard: 0, coat: 5, pants: 2, sash: 3, hat: 2, hatColor: 2, style: 2 });
+harbourmaster.root.position.copy(HM_POS);
+harbourmaster.root.rotation.y = -Math.PI / 2;
+scene.add(harbourmaster.root);
+addCircle(HM_POS.x, HM_POS.z, 0.45, HM_POS.y - 1, HM_POS.y + 2);
+const hmBubble = document.createElement('div');
+hmBubble.className = 'speech hidden';
+labelLayer.appendChild(hmBubble);
+let hmSayT = 0;
+const HM_LINES = [
+  'Mind the bollards, captain. And the gulls.',
+  'Fair winds today. Or foul ones. I only keep the ledger.',
+  'Every ship in and out of Tidehaven goes in my book.',
+  'Bring me any old pages you find down there. I pay fair.',
+];
+
+function moorAtPier() {
+  myShip.state.x = MOOR.x;
+  myShip.state.z = MOOR.z;
+  myShip.state.heading = MOOR.heading;
+  myShip.state.speed = 0;
+  myShip.state.sail = 0;
+}
+
+// What each objective points at.
+const spotOf = (pred: (sp: TownSpot) => boolean) => town.spots.find(pred)?.pos.clone() ?? new THREE.Vector3(HUB.x, HUB.ground, HUB.z);
+const GULLWING = WRECKS.find((w) => w.name === 'The Gullwing')!.pos;
+const REEF = (() => {
+  let best = new THREE.Vector3(TRADER.x, -3, TRADER.z + 30), bd = Infinity;
+  for (const r of underwater.reefSpots) {
+    const d = Math.hypot(r.x - TRADER.x, r.z - TRADER.z);
+    if (d < bd && d > 15) { bd = d; best = r; }
+  }
+  return best;
+})();
+const FOOD_SPOTS = town.spots.filter((sp) => (sp.id === 'use:shop' && (sp.piece === 'stall-food' || sp.piece === 'stall-tea')) || sp.id === 'use:bar').map((sp) => sp.pos);
+const TARGETS: Record<QuestTarget, () => THREE.Vector3> = {
+  harbourmaster: () => HM_POS,
+  ship: () => tmpT.set(myShip.state.x, DECK_Y + 1, myShip.state.z),
+  dawnwatch: () => tmpT.set(TRADER.x, 2, TRADER.z + 40),
+  marrow: () => TRADER,
+  reef: () => REEF,
+  gullwing: () => tmpT.set(GULLWING.x, GULLWING.y + 2, GULLWING.z),
+  tidehaven: () => tmpT.set(HUB.x, HUB.ground, HUB.z),
+  outfitter: (() => { const p = spotOf((sp) => sp.id === 'use:shop' && sp.piece === 'stall-outfitter'); return () => p; })(),
+  food: () => FOOD_SPOTS.reduce((a, b) => (a.distanceTo(player.world) < b.distanceTo(player.world) ? a : b), FOOD_SPOTS[0] ?? HM_POS),
+  shipwright: (() => { const p = spotOf((sp) => sp.id === 'use:repair'); return () => p; })(),
+  board: (() => { const p = spotOf((sp) => sp.id === 'use:board'); return () => p; })(),
+};
+const tmpT = new THREE.Vector3(), goalV = new THREE.Vector3();
+
+const CHECKS: Record<QuestCheck, () => boolean> = {
+  aboard: () => player.ship === myRef,
+  atDawnwatch: () => Math.hypot(player.world.x - TRADER.x, player.world.z - TRADER.z) < 75,
+  dived: () => player.mode === 'dive' && player.depth >= 5,
+  inTidehaven: () => player.mode === 'land' && safeAt(player.world.x, player.world.z) === 'Tidehaven' && Math.hypot(player.world.x - HUB.x, player.world.z - HUB.z) < HUB.r,
+};
+
+// The dialogue box: one line at a time, then whatever comes next.
+const talkEl = $('talk');
+let talkLines: string[] = [], talkAt = 0, talkThen: (() => void) | null = null;
+function showTalk(who: string, lines: string[], then?: () => void) {
+  openTrade(false);
+  openBoard(false);
+  talkLines = lines;
+  talkAt = 0;
+  talkThen = then ?? null;
+  $('talk-who').textContent = who;
+  renderTalk();
+  talkEl.classList.remove('hidden');
+  input.enabled = false;
+  input.release();
+}
+function renderTalk() {
+  $('talk-line').textContent = talkLines[talkAt];
+  $('talk-step').textContent = talkLines.length > 1 ? `${talkAt + 1} / ${talkLines.length}` : '';
+  $('talk-next').textContent = talkAt < talkLines.length - 1 ? 'Go on' : 'Aye';
+}
+function nextTalk() {
+  if (talkAt < talkLines.length - 1) { talkAt++; renderTalk(); return; }
+  talkEl.classList.add('hidden');
+  input.enabled = playing;
+  const then = talkThen;
+  talkThen = null;
+  then?.();
+}
+$('talk-next').onclick = () => nextTalk();
+const talking = () => !talkEl.classList.contains('hidden');
+
+const questEl = $('quest'), compassQuest = $('compass-quest');
+const goalMark = document.createElement('div');
+goalMark.className = 'goal-mark';
+labelLayer.appendChild(goalMark);
+
+function giveReward(r: NonNullable<Objective['reward']>) {
+  if (r.gold) { save.gold += r.gold; feed(`+${r.gold} gold`, 'gold'); }
+  if (r.upgrade) {
+    const def = UPGRADES[r.upgrade];
+    if ((save.upgrades[r.upgrade] ?? 0) < 1) {
+      save.upgrades[r.upgrade] = 1;
+      feed(`New gear: ${def.name} (${def.levels[1].label})`, 'new');
+      applyUpgrades();
+    } else {
+      save.gold += def.levels[1].price;
+      feed(`+${def.levels[1].price} gold (you already had the ${def.name.toLowerCase()})`, 'gold');
+    }
+  }
+}
+
+/** Finish the current objective: reward, say its lines, move on. */
+function completeObjective(then?: () => void) {
+  const cur = currentQuest(save.quest);
+  if (!cur) return;
+  const { chapter, obj } = cur;
+  if (obj.reward) giveReward(obj.reward);
+  save.quest = { step: save.quest.step + 1, n: 0 };
+  persist();
+  audio.sfx('pearl');
+  questEl.classList.remove('done');
+  void questEl.offsetWidth;
+  questEl.classList.add('done');
+  const next = currentQuest(save.quest);
+  const announce = () => {
+    if (!next) toast('Starter voyage complete', 'Well sailed, captain', 5000);
+    else if (next.chapter !== chapter) toast(CHAPTERS[next.chapter].title, 'New chapter', 4000);
+    then?.();
+  };
+  if (obj.say) showTalk(obj.say.who, obj.say.lines, announce);
+  else { feed(`Done: ${obj.text}`, 'new'); announce(); }
+}
+
+/** Report something that happened. Returns true if it finished an objective (and its lines, if any, are showing). */
+function questEvent(ev: string, then?: () => void): boolean {
+  const cur = currentQuest(save.quest);
+  if (!cur || cur.obj.on !== ev) return false;
+  save.quest.n++;
+  const need = cur.obj.count ?? 1;
+  if (save.quest.n < need) { persist(); feed(`${cur.obj.text}: ${save.quest.n} / ${need}`); return false; }
+  completeObjective(then);
+  return true;
+}
+
+function updateQuest() {
+  const cur = playing && !photo ? currentQuest(save.quest) : null;
+  questEl.classList.toggle('hidden', !cur);
+  if (!cur) { compassQuest.style.display = 'none'; goalMark.style.display = 'none'; return; }
+  const { chapter, obj } = cur;
+  if (obj.check && !talking() && CHECKS[obj.check]()) { completeObjective(); return; }
+  const target = goalV.copy(TARGETS[obj.target]());
+  const dist = Math.hypot(target.x - player.world.x, target.z - player.world.z);
+  const count = obj.count ? ` (${save.quest.n}/${obj.count})` : '';
+  const far = dist > 12 ? `${dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`}` : '';
+  questEl.querySelector('.qc')!.textContent = `${CHAPTERS[chapter].title} · ${chapter + 1}/${CHAPTERS.length}`;
+  questEl.querySelector('.qo')!.innerHTML = `${obj.text}${count}${far ? `<span class="d">${far}</span>` : ''}`;
+  questEl.querySelector('.qh')!.textContent = obj.how ?? '';
+  // On the compass: where the goal lies, from where the camera looks.
+  camera.getWorldDirection(tmpT);
+  const heading = THREE.MathUtils.radToDeg(Math.atan2(tmpT.x, -tmpT.z));
+  const bearing = THREE.MathUtils.radToDeg(Math.atan2(target.x - player.world.x, -(target.z - player.world.z)));
+  const off = ((bearing - heading + 540) % 360) - 180;
+  compassQuest.style.display = Math.abs(off) < 80 && dist > 4 ? 'block' : 'none';
+  compassQuest.style.left = `${170 + off * 2}px`;
+  // In the world: a marker over the goal, while it's in front of you and not right beside you.
+  tmpT.copy(target);
+  tmpT.y += 2.6;
+  tmpT.project(camera);
+  const show = dist > 6 && tmpT.z < 1 && Math.abs(tmpT.x) < 1.1 && Math.abs(tmpT.y) < 1.1;
+  goalMark.style.display = show ? '' : 'none';
+  if (show) {
+    goalMark.style.left = `${(tmpT.x * 0.5 + 0.5) * window.innerWidth}px`;
+    goalMark.style.top = `${(-tmpT.y * 0.5 + 0.5) * window.innerHeight}px`;
+    goalMark.textContent = far;
+  }
+}
+
+/** Wenna looks round at sailors near her, and chats when you speak to her. */
+function updateHarbourmaster(dt: number) {
+  const d = player.world.distanceTo(HM_POS);
+  const toYou = Math.atan2(-(player.world.x - HM_POS.x), -(player.world.z - HM_POS.z));
+  const want = d < 7 ? toYou : -Math.PI / 2;
+  let dy = want - harbourmaster.root.rotation.y;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  harbourmaster.root.rotation.y += dy * Math.min(1, dt * 2.5);
+  if (d < 80) harbourmaster.animate(dt, { speed: 0, talk: talking() && $('talk-who').textContent === HARBOURMASTER ? 1 : hmSayT > 0 ? 0.4 : 0, wave: playing && d > 5 && d < 14 && currentQuest(save.quest)?.obj.target === 'harbourmaster' ? 1 : 0 });
+  hmSayT = Math.max(0, hmSayT - dt);
+  hmBubble.classList.toggle('hidden', hmSayT <= 0 || photo);
+  if (hmSayT > 0) {
+    tmpT.copy(HM_POS);
+    tmpT.y += 2.5;
+    tmpT.project(camera);
+    if (tmpT.z > 1) hmBubble.classList.add('hidden');
+    hmBubble.style.left = `${(tmpT.x * 0.5 + 0.5) * window.innerWidth}px`;
+    hmBubble.style.top = `${(-tmpT.y * 0.5 + 0.5) * window.innerHeight}px`;
+  }
+}
+function talkToHarbourmaster() {
+  if (questEvent('talk:harbourmaster')) return;
+  hmBubble.innerHTML = `<b>${HARBOURMASTER}, harbourmaster</b>${HM_LINES[Math.floor(Math.random() * HM_LINES.length)]}`;
+  hmSayT = 5;
+}
+
+// Skipping (or taking up again) from the ship's log.
+function renderQuestMenu() {
+  const q = save.quest;
+  const done = q.step >= TOTAL;
+  $('quest-menu').classList.toggle('hidden', done);
+  $('quest-menu-text').textContent = q.skipped ? 'Starter voyage skipped.' : `Starter voyage: ${CHAPTERS[ALL[Math.min(q.step, TOTAL - 1)].chapter].title}.`;
+  $('quest-skip').textContent = q.skipped ? 'Take it up again' : 'Skip it';
+}
+$('quest-skip').onclick = () => {
+  if (save.quest.skipped) save.quest = { step: save.quest.step, n: 0 };
+  else save.quest = { ...save.quest, skipped: true };
+  persist();
+  renderQuestMenu();
+};
+
+// The sea chart (M).
+const chartEl = $('chart');
+const chart = new SeaChart($<HTMLCanvasElement>('chart-canvas'), terrainHeight, ISLANDS);
+const CHART_PLACES = [{ name: "Marrow's stall", x: TRADER.x, z: TRADER.z }, { name: 'Harbourmaster', x: HM_POS.x, z: HM_POS.z }];
+function openChart(open: boolean) {
+  chartEl.classList.toggle('hidden', !open);
+  input.enabled = !open && playing;
+  if (open) { input.release(); chart.open(player.world); drawChart(); }
+}
+function drawChart() {
+  const cur = currentQuest(save.quest);
+  const goal = cur ? TARGETS[cur.obj.target]() : null;
+  camera.getWorldDirection(tmpT);
+  chart.draw({
+    you: { x: player.world.x, z: player.world.z, heading: Math.atan2(-tmpT.x, -tmpT.z) },
+    ship: { x: myShip.state.x, z: myShip.state.z, heading: myShip.state.heading },
+    goal: goal && cur ? { x: goal.x, z: goal.z, label: cur.obj.text } : null,
+    mates: [...remotes.values()].filter((r) => r.hasState).map((r) => ({ x: r.character.root.position.x, z: r.character.root.position.z, name: r.name })),
+    wrecks: WRECKS.filter((w) => save.looted[w.name]).map((w) => ({ x: w.pos.x, z: w.pos.z, name: w.name })),
+    places: CHART_PLACES,
+    discovered,
+  });
+}
+
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -881,7 +1155,8 @@ function frame(now: number) {
   // Local sailor.
   if (playing) {
     if (input.tap('KeyP')) { photo = !photo; hud.style.opacity = photo ? '0' : ''; labelLayer.style.opacity = photo ? '0' : ''; }
-    if (input.tap('KeyM')) audio.toggleMute();
+    if (input.tap('KeyN')) audio.toggleMute();
+    if (input.tap('KeyM')) openChart(true);
     if (input.tap('KeyG')) { link.send({ t: 'emote', e: 'wave' }); waveTimer = 2.5; }
     myShip.simulate(dt, wind);
     // Keep clear of other ships.
@@ -965,7 +1240,10 @@ function frame(now: number) {
       if (input.tap('KeyE')) nearUse.use();
     } else if (player.mode === 'land' && Math.hypot(player.world.x - TRADER.x, player.world.z - TRADER.z) < 3.8 && Math.abs(player.world.y - TRADER.y) < 2.5) {
       player.hint = 'E  trade with Marrow';
-      if (input.tap('KeyE')) openTrade(true, 'marrow');
+      if (input.tap('KeyE') && !questEvent('talk:marrow', () => openTrade(true, 'marrow'))) openTrade(true, 'marrow');
+    } else if (player.mode === 'land' && player.world.distanceTo(HM_POS) < 2.8) {
+      player.hint = `E  talk to ${HARBOURMASTER}`;
+      if (input.tap('KeyE')) talkToHarbourmaster();
     } else if (player.mode === 'land') {
       let best: (typeof townUses)[number] | null = null, bd = 2.6;
       for (const u of townUses) {
@@ -1018,6 +1296,7 @@ function frame(now: number) {
     c.animate(dt, { speed: 0, fiddle: fiddling, talk: k.sayT > 0 && !fiddling ? 1 : 0 });
     if (fiddling) aimBow(c.root);
   }
+  updateHarbourmaster(dt);
   folk.update(dt, clock, player.world, camera.position);
   if (player.mode === 'land') folk.pushOut(player.world);
   // Each lamp lights when the lamplighter reaches it.
@@ -1281,6 +1560,8 @@ function updateHud(dt: number, dayT: number) {
   hurtEl.style.opacity = String(Math.max(player.hurtFlash, player.health < 30 ? 0.35 + 0.15 * Math.sin(performance.now() / 200) : 0, diving && player.depth > player.maxDepth ? 0.4 : 0));
   hud.classList.toggle('aim', player.mode !== 'helm' && !photo);
   hud.classList.toggle('loading', !harpoon.ready);
+  updateQuest();
+  if (!chartEl.classList.contains('hidden')) drawChart();
   if (player.hint !== lastHint) {
     hintEl.textContent = player.hint;
     lastHint = player.hint;
@@ -1321,7 +1602,7 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
   const syncText: Record<string, string> = { idle: 'progress saved to your account', saving: 'saving...', saved: 'saved', error: 'could not save; will retry', offline: 'offline; will retry' };
   // Whose progress this browser holds, so it never passes from one account to another.
   const OWNER = 'soa.owner';
-  const freshProgress = () => adoptSave({ ...save, gold: 0, items: {}, upgrades: {}, discovered: [], bestiary: {}, looted: {}, buffs: {}, hullDamage: 0, updated: 0 });
+  const freshProgress = () => adoptSave({ ...save, gold: 0, items: {}, upgrades: {}, discovered: [], bestiary: {}, looted: {}, buffs: {}, hullDamage: 0, quest: { step: 0, n: 0 }, updated: 0 });
   account.onChange = () => {
     if (account.signedIn) localStorage.setItem(OWNER, account.username!.toLowerCase());
     $('set-sail').classList.toggle('locked', needAccount && !account.signedIn);
@@ -1373,4 +1654,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs };
+(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs, questEvent, openChart, myRef };

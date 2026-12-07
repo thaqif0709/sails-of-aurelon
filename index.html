@@ -11,7 +11,8 @@
     <canvas id="game"></canvas>
     <div id="labels"></div>
     <div id="hud" class="hidden">
-      <div id="compass"><div id="compass-strip"></div><div id="compass-mark"></div></div>
+      <div id="compass"><div id="compass-strip"></div><div id="compass-mark"></div><div id="compass-quest"></div></div>
+      <div id="quest" class="hidden"><div class="qc"></div><div class="qo"></div><div class="qh"></div></div>
       <div id="top-left">
         <div id="phase"></div>
         <div id="wind"></div>
@@ -66,7 +67,8 @@
               <tr><td>Wheel</td><td>Camera distance</td></tr>
               <tr><td>G</td><td>Wave to other sailors</td></tr>
               <tr><td>P</td><td>Photo mode (hide the interface)</td></tr>
-              <tr><td>M</td><td>Mute</td></tr>
+              <tr><td>M</td><td>Sea chart (map)</td></tr>
+              <tr><td>N</td><td>Mute</td></tr>
             </table>
           </div>
           <div>
@@ -95,6 +97,7 @@
             <ul id="satchel-list"></ul>
           </div>
         </div>
+        <div id="quest-menu"><span id="quest-menu-text"></span><button id="quest-skip" class="link"></button></div>
         <button id="menu-close" class="primary">Back to the sea</button>
       </div>
     </div>
@@ -118,11 +121,28 @@
       </div>
     </div>
 
+    <div id="talk" class="hidden">
+      <div class="panel">
+        <div class="kicker" id="talk-who"></div>
+        <p id="talk-line"></p>
+        <div class="trade-foot"><span id="talk-step"></span><button id="talk-next" class="primary">Go on</button></div>
+      </div>
+    </div>
+
+    <div id="chart" class="hidden">
+      <div class="panel">
+        <div class="chart-head"><h2>Sea chart</h2><span class="kicker">Wheel to zoom · drag to pan · M or Esc to close</span></div>
+        <canvas id="chart-canvas"></canvas>
+        <div class="chart-key"><span class="k you">You</span><span class="k ship">Your ship</span><span class="k goal">Voyage goal</span><span class="k mate">Other sailors</span><span class="k wreck">Wreck you've looted</span></div>
+      </div>
+    </div>
+
     <div id="board" class="hidden">
       <div class="panel">
         <h2>Notices &amp; Rumours</h2>
         <div class="kicker">Pinned three deep, salt-stained, some still damp.</div>
         <div id="board-list">
+          <p><b>Pages wanted, old script</b>Torn log pages in the hand of old Aurelon turn up in wrecks now and then. The harbourmaster on the east pier pays for any you bring her, and asks nobody where they came from. — W. Cole</p>
           <p><b>WANTED: Fangfin teeth</b>The curio dealer pays well. Fangfins circle the old wrecks; watch for red eyes before they lunge. Hunt them together and everyone who lands a strike gets a share.</p>
           <p><b>Shipwright's notice</b>Scraped your hull on a reef? A holed ship sails slow. Bring her to the yard on the east shore for mending. Oak planking and better rigging for sale.</p>
           <p><b>Eat before you dive</b>A skewer from the Harbour Grill keeps you healing; a bowl of chowder stretches your breath. The tea cart swears its gull tea brings luck at market.</p>

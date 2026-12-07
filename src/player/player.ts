@@ -88,6 +88,19 @@ export class Player {
     this.yaw += prevFrame - h;
   }
 
+  /** Stand on solid ground (a pier, a beach) instead of a deck, facing `yaw`. */
+  standAt(p: THREE.Vector3, yaw: number) {
+    this.ship = null;
+    this.mode = 'land';
+    this.world.copy(p);
+    this.vel.set(0, 0, 0);
+    this.jumpY = 0;
+    this.vy = 0;
+    this.yaw = yaw;
+    this.camYaw = yaw;
+    this.focusY = null;
+  }
+
   private leaveShipToWorld(mode: Mode) {
     const h = this.frameYaw();
     this.updateWorldFromLocal();

@@ -4,6 +4,7 @@ import type { ShipStyle } from '../entities/ship';
 /** Everything you carry, own and have found. Kept in the browser, and on the server when signed in. */
 
 import { MONSTER_LOOT } from '../shared/monsters';
+import { normalizeQuest, type QuestState } from './quests';
 
 export interface ItemDef { name: string; value: number; blurb: string }
 
@@ -71,6 +72,8 @@ export interface SaveData {
   buffs: Record<string, number>;
   /** Hull damage taken, in points (0 = sound). */
   hullDamage: number;
+  /** The starter voyage. */
+  quest: QuestState;
   updated: number;
 }
 
@@ -132,6 +135,7 @@ export function normalize(raw: Partial<SaveData> | null | undefined, defaults: P
     looted,
     buffs: dict(r.buffs),
     hullDamage: Math.max(0, Math.floor(num(r.hullDamage))),
+    quest: normalizeQuest(r.quest),
     updated: num(r.updated),
   };
 }
