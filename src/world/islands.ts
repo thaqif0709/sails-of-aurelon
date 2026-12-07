@@ -64,36 +64,79 @@ function terrainColor(i: Island, h: number, slope: number, x: number, z: number)
 function buildTerrain(i: Island): THREE.BufferGeometry {
   const grid = islandGrid(i);
   const { n, step } = grid;
-  const pos: number[] = [];
-  const col: number[] = [];
-  const v = (gx: number, gz: number) => [grid.x0 + gx * step, grid.h[gx * (n + 1) + gz], grid.z0 + gz * step];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const nrm = new THREE.Vector3();
-  const tri = (p: number[], q: number[], r: number[]) => {
+  const N = n + 1;
+  // One shared vertex per grid point, so normals and colours run smoothly across the ground.
+  const pos = new Float32Array(N * N * 3);
+  for (let gx = 0; gx <= n; gx++) for (let gz = 0; gz <= n; gz++) {
+    const k = (gx * N + gz) * 3;
+    pos[k] = grid.x0 + gx * step; pos[k + 1] = grid.h[gx * N + gz]; pos[k + 2] = grid.z0 + gz * step;
+  }
+  const idx: number[] = [];
+  const low = (k: number) => grid.h[k] <= SEABED + 0.01;
+  const tri = (p: number, q: number, r: number) => {
     // Faces lying on the open seabed are drawn by the seabed instead.
-    if (p[1] <= SEABED + 0.01 && q[1] <= SEABED + 0.01 && r[1] <= SEABED + 0.01) return;
-    a.fromArray(p); b.fromArray(q); c.fromArray(r);
-    nrm.subVectors(c, b).cross(a.clone().sub(b)).normalize();
-    const h = (p[1] + q[1] + r[1]) / 3;
-    const slope = 1 - Math.abs(nrm.y);
-    const color = terrainColor(i, h, slope, (p[0] + q[0] + r[0]) / 3, (p[2] + q[2] + r[2]) / 3);
-    const jit = 0.95 + (((Math.imul(Math.floor(p[0] * 7.3 + p[2] * 3.1) | 0, 2654435761) >>> 0) % 1000) / 1000) * 0.1;
-    color.multiplyScalar(jit);
-    pos.push(...p, ...q, ...r);
-    for (let k = 0; k < 3; k++) col.push(color.r, color.g, color.b);
+    if (low(p) && low(q) && low(r)) return;
+    idx.push(p, q, r);
   };
   for (let gx = 0; gx < n; gx++) {
     for (let gz = 0; gz < n; gz++) {
-      const p00 = v(gx, gz), p10 = v(gx + 1, gz), p01 = v(gx, gz + 1), p11 = v(gx + 1, gz + 1);
+      const p00 = gx * N + gz, p10 = (gx + 1) * N + gz, p01 = gx * N + gz + 1, p11 = (gx + 1) * N + gz + 1;
       if ((gx + gz) % 2 === 0) { tri(p00, p01, p11); tri(p00, p11, p10); }
       else { tri(p00, p01, p10); tri(p10, p01, p11); }
     }
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(idx);
   g.computeVertexNormals();
+  // Colour each vertex from its own height and slope, with a faint jitter of tone.
+  const nrm = g.getAttribute('normal');
+  const col = new Float32Array(N * N * 3);
+  for (let k = 0; k < N * N; k++) {
+    const x = pos[k * 3], h = pos[k * 3 + 1], z = pos[k * 3 + 2];
+    const slope = 1 - Math.abs(nrm.getY(k));
+    const c = terrainColor(i, h, slope, x, z);
+    const jit = 0.97 + (((Math.imul(Math.floor(x * 7.3 + z * 3.1) | 0, 2654435761) >>> 0) % 1000) / 1000) * 0.06;
+    col[k * 3] = c.r * jit; col[k * 3 + 1] = c.g * jit; col[k * 3 + 2] = c.b * jit;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
+}
+
+/**
+ * The island ground's material: toon lighting over the vertex colours, with a texture of
+ * fine grain and broader patches laid on in world space, stronger on sand and earth.
+ */
+function groundMaterial(): THREE.MeshToonMaterial {
+  const m = toonMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGroundP;\nvarying float vGroundUp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvGroundUp = normalize(mat3(modelMatrix) * objectNormal).y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vGroundP;
+varying float vGroundUp;
+float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), u.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 q = vGroundP.xz;
+  float patches = gNoise(q * 0.11) * 0.6 + gNoise(q * 0.29) * 0.4;
+  float grain = gNoise(q * 1.7) * 0.55 + gNoise(q * 4.3) * 0.45;
+  // Steep ground: streaks down the slope, like weathered strata.
+  float strata = gNoise(vec2(vGroundP.y * 2.2, (q.x + q.y) * 0.15));
+  float steep = 1.0 - smoothstep(0.55, 0.85, vGroundUp);
+  float shade = 1.0 + (patches - 0.5) * 0.24 + (grain - 0.5) * 0.2 + (strata - 0.5) * 0.2 * steep;
+  diffuseColor.rgb *= shade;
+}`);
+  };
+  m.customProgramCacheKey = () => 'ground-v1';
+  return m;
 }
 
 function colorize(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
@@ -122,7 +165,7 @@ export interface IslandsHandle {
 export function buildIslands(): IslandsHandle {
   const group = new THREE.Group();
   group.name = 'islands';
-  const mat = toonMaterial({ vertexColors: true });
+  const mat = groundMaterial();
   const propMat = toonMaterial({ vertexColors: true });
 
   type Inst = { m: THREE.Matrix4; c?: THREE.Color };

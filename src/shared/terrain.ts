@@ -372,7 +372,7 @@ export function islandGrid(i: Island): HeightGrid {
   let g = grids.get(i);
   if (g) return g;
   const ext = i.r * 1.55;
-  const step = Math.max(2.2, i.r / 28);
+  const step = Math.max(1.4, i.r / 48);
   const n = Math.ceil((ext * 2) / step);
   const h = new Float32Array((n + 1) * (n + 1));
   const x0 = i.x - ext, z0 = i.z - ext;

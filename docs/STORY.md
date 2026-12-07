@@ -44,6 +44,7 @@ near them. **Each great sea monster is a bell's guardian**, and slaying it gives
 - **Vesperwick**, the Drowned Beacon: guards the bell that lit the city. (Exists.)
 - **Wreckback**, the Galleon That Walks: Vane's sister ship, carrying the bell her crew stole. (Exists.)
 - Three more to build, one each for Lantern Cay, the Old Spire and Driftwood Atoll.
+  (Decided: keep all seven bells, so three new monsters are needed.)
 
 Bell-keys are per player, so everyone in a crew who struck the monster gets one.
 Each key rings a note at the Shard; collecting all seven is the gate to Act III.
@@ -79,5 +80,3 @@ Monsters still respawn for trophies; the key drops only the first time.
 
 - Should Act I be done solo, or should pages be shared by a crew like monster loot?
 - Does the Act III choice belong to each player, or to a crew together?
-- Seven bells means three new monsters: is that the right amount of new content, or
-  should there be fewer bells?
