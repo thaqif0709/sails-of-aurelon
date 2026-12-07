@@ -1,3 +1,4 @@
+import { VOICE_WORKLET, planPhrase } from './voice';
 import { EIGHTH, TUNE_EIGHTHS, tuneAt } from '../world/hub/tune';
 /**
  * Sound of the sea, synthesized live with the Web Audio API: an adaptive folk score
@@ -95,12 +96,15 @@ export class SeaAudio {
   private nextWhale = 0;
   private onShip = true;
   volume = 0.8;
+  private voiceReady = false;
 
   /** Must be called from a user gesture. */
   start() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const ctx = new AudioContext();
     this.ctx = ctx;
+    const url = URL.createObjectURL(new Blob([VOICE_WORKLET], { type: 'text/javascript' }));
+    ctx.audioWorklet?.addModule(url).then(() => { this.voiceReady = true; }).catch(() => { /* no murmurs, then */ });
     this.master = ctx.createGain();
     this.master.gain.value = this.volume;
     this.lowpass = ctx.createBiquadFilter();
@@ -690,132 +694,38 @@ export class SeaAudio {
 
   /** One-shot sounds for play. */
   /**
-   * A murmured phrase in no language at all. A soft buzzing voice (with a little breath
-   * in it) runs through three formant filters that glide from vowel to vowel; the pitch
-   * glides too, with vibrato and a slow wobble, drifting down through the phrase and
-   * lifting at the end of a question. Consonants are pops, hisses and hums. `pan` is -1
-   * (left) to 1 (right), `level` 0..1, `muffle` 0..1 (distance or walls). Returns how long
-   * the phrase lasts, in seconds.
+   * A murmured phrase in no language at all, from the speech synthesiser in voice.ts.
+   * `pan` is -1 (left) to 1 (right), `level` 0..1, `muffle` 0..1 (distance or walls).
+   * Returns how long the phrase lasts, in seconds.
    */
   murmur(voice: { pitch: number; formant: number; pace: number }, pan: number, level: number, muffle: number): number {
     const ctx = this.ctx;
-    if (!ctx || this.muted || level < 0.01) return 1;
-    // F1, F2, F3 for a handful of vowels (a, e, i, o, u, schwa, ae).
-    const VOWELS: [number, number, number][] = [[750, 1200, 2500], [450, 1900, 2600], [320, 2250, 2900], [520, 880, 2450], [360, 800, 2300], [520, 1400, 2500], [650, 1700, 2500]];
-    const fs = voice.formant;
-    const t0 = ctx.currentTime + 0.03;
-    const n = 3 + Math.floor(Math.random() * 7);
-    const question = Math.random() < 0.3;
-    const p0 = voice.pitch;
-
-    // The voice: a buzz softened by a lowpass (as real vocal folds roll off), plus breath.
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    const tilt = ctx.createBiquadFilter();
-    tilt.type = 'lowpass';
-    tilt.frequency.value = 1400 * fs;
-    tilt.Q.value = 0.5;
-    const breath = this.noiseSource();
-    const breathG = ctx.createGain();
-    breathG.gain.value = 0.18;
-    const src = ctx.createGain();
-    osc.connect(tilt).connect(src);
-    breath.connect(breathG).connect(src);
-    // Vibrato and a slower, wandering wobble.
-    const vib = ctx.createOscillator(), vibG = ctx.createGain();
-    vib.frequency.value = 4.5 + Math.random() * 1.5;
-    vibG.gain.value = p0 * 0.012;
-    vib.connect(vibG).connect(osc.frequency);
-    const wob = ctx.createOscillator(), wobG = ctx.createGain();
-    wob.frequency.value = 0.6 + Math.random() * 0.8;
-    wobG.gain.value = p0 * 0.025;
-    wob.connect(wobG).connect(osc.frequency);
-
-    const amp = ctx.createGain();
-    amp.gain.value = 0;
-    src.connect(amp);
-    const mix = ctx.createGain();
-    const formants = [0, 1, 2].map((i) => {
-      const f = ctx.createBiquadFilter();
-      f.type = 'bandpass';
-      f.Q.value = [5, 7, 9][i];
-      const g = ctx.createGain();
-      g.gain.value = [1, 0.6, 0.25][i];
-      amp.connect(f).connect(g).connect(mix);
-      return f;
+    if (!ctx || this.muted || level < 0.01 || !this.voiceReady) return 1;
+    const segs = planPhrase(voice);
+    const node = new AudioWorkletNode(ctx, 'murmur-voice', {
+      numberOfInputs: 0, outputChannelCount: [1],
+      processorOptions: { segs, breath: 0.5 + Math.random() * 0.4, seed: Math.floor(Math.random() * 1e9) },
     });
+    // A little body, then soften with distance: a murmur, not a speech.
+    const body = ctx.createBiquadFilter();
+    body.type = 'peaking';
+    body.frequency.value = 260 * voice.formant;
+    body.gain.value = 3;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 4200 - muffle * 3500;
+    lp.frequency.value = 3600 - muffle * 2700;
+    lp.Q.value = 0.4;
     const panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(-1, Math.min(1, pan));
     const out = ctx.createGain();
-    out.gain.value = level * 0.6;
-    mix.connect(lp).connect(panner).connect(out).connect(this.ambBus);
+    out.gain.value = level * 0.55;
+    node.connect(body).connect(lp).connect(panner).connect(out).connect(this.ambBus);
     const send = ctx.createGain();
-    send.gain.value = 0.1;
+    send.gain.value = 0.12;
     out.connect(send).connect(this.reverbSend);
-
-    const consonant = (t: number) => {
-      const kind = Math.random();
-      if (kind < 0.25) return 0; // straight into the vowel
-      if (kind < 0.55) { // a pop: a tiny silence, then a short burst (p, t, k)
-        const ns = this.noiseSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
-        bp.type = 'bandpass'; bp.frequency.value = (1200 + Math.random() * 2800) * fs; bp.Q.value = 1.2;
-        g.gain.setValueAtTime(0, t + 0.03);
-        g.gain.linearRampToValueAtTime(0.35, t + 0.033);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-        ns.connect(bp).connect(g).connect(lp);
-        ns.start(t, Math.random() * 3); ns.stop(t + 0.08);
-        amp.gain.setTargetAtTime(0, t, 0.008);
-        return 0.04;
-      }
-      if (kind < 0.8) { // a hiss (s, sh, f)
-        const ns = this.noiseSource(), hp = ctx.createBiquadFilter(), g = ctx.createGain();
-        hp.type = 'bandpass'; hp.frequency.value = (Math.random() < 0.5 ? 5500 : 3200) * fs; hp.Q.value = 2;
-        const d = 0.05 + Math.random() * 0.04;
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.16, t + d * 0.4);
-        g.gain.linearRampToValueAtTime(0, t + d);
-        ns.connect(hp).connect(g).connect(lp);
-        ns.start(t, Math.random() * 3); ns.stop(t + d + 0.02);
-        amp.gain.setTargetAtTime(0.05, t, 0.01);
-        return d * 0.8;
-      }
-      // a hum (m, n, l): voice on, but dark and quiet
-      formants[0].frequency.setTargetAtTime(260 * fs, t, 0.01);
-      formants[1].frequency.setTargetAtTime(1100 * fs, t, 0.01);
-      amp.gain.setTargetAtTime(0.35, t, 0.01);
-      return 0.045;
-    };
-
-    osc.frequency.setValueAtTime(p0, t0);
-    for (const [i, f] of formants.entries()) f.frequency.value = VOWELS[5][i] * fs;
-    let t = t0;
-    for (let k = 0; k < n; k++) {
-      const end = k === n - 1;
-      const stressed = k === 0 || Math.random() < 0.3;
-      t += consonant(t);
-      const dur = (0.07 + Math.random() * 0.08 + (stressed ? 0.04 : 0) + (end ? 0.08 : 0)) / voice.pace;
-      const v = VOWELS[Math.floor(Math.random() * VOWELS.length)];
-      for (const [i, f] of formants.entries()) f.frequency.setTargetAtTime(v[i] * fs, t, 0.035);
-      // Intonation: drift down, stress lifts a syllable, the last one falls or rises.
-      const along = k / Math.max(1, n - 1);
-      let pitch = p0 * (1.06 - 0.16 * along) * (stressed ? 1.08 : 1) * (1 + 0.05 * (Math.random() - 0.5));
-      if (end) pitch *= question ? 1.3 : 0.88;
-      osc.frequency.setTargetAtTime(pitch, t, end ? 0.09 : 0.05);
-      amp.gain.setTargetAtTime(stressed ? 1 : 0.7, t, 0.02);
-      amp.gain.setTargetAtTime(stressed ? 0.8 : 0.55, t + dur * 0.5, 0.05);
-      t += dur;
-      if (!end && Math.random() < 0.22) { amp.gain.setTargetAtTime(0, t, 0.03); t += 0.08 + Math.random() * 0.1; } // a pause between words
-    }
-    amp.gain.setTargetAtTime(0, t, 0.05);
-    const stop = t + 0.4;
-    for (const o of [osc, vib, wob]) { o.start(t0); o.stop(stop); }
-    breath.start(t0, Math.random() * 3);
-    breath.stop(stop);
-    osc.onended = () => { out.disconnect(); send.disconnect(); };
-    return t - t0;
+    const dur = segs.reduce((a, s) => a + s.dur, 0);
+    window.setTimeout(() => { node.disconnect(); out.disconnect(); send.disconnect(); }, (dur + 0.6) * 1000);
+    return dur;
   }
 
   sfx(name: 'splash' | 'dive' | 'surface' | 'throw' | 'strike' | 'kill' | 'catch' | 'bite' | 'tell' | 'coin' | 'chest' | 'pearl' | 'hurt' | 'gasp' | 'buy' | 'bubble') {
