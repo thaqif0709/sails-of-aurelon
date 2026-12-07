@@ -786,7 +786,7 @@ function build(): HubPiece {
     update(_dt, time, night) {
       const flick = 0.85 + 0.1 * Math.sin(time * 9.1) + 0.05 * Math.sin(time * 23.7);
       matGlow.color.copy(glowDay).lerp(glowNight, night).multiplyScalar(0.94 + 0.06 * Math.sin(time * 6.3));
-      matHalo.opacity = 0.2 * night * flick;
+      matHalo.opacity = 0.34 * night * flick;
       haloMesh.visible = night > 0.02;
       fireLight.intensity = (0.4 + 2.2 * night) * flick * 6;
       for (let i = 0; i < flames.length; i++) {
