@@ -202,6 +202,19 @@ wss.on('connection', (ws) => {
       broadcast(sea, { t: 'look', id, look: me.look, name: me.name }, id);
     } else if (msg.t === 'emote' && typeof msg.e === 'string') {
       broadcast(sea, { t: 'emote', id, e: msg.e.slice(0, 16) }, id);
+    } else if (msg.t === 'shot') {
+      // A ship's gun going off, for the other crews to see and hear.
+      const ok = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n) && Math.abs(n) < 1e5);
+      const now = Date.now();
+      if (ok(msg.o) && ok(msg.d) && now - (me.lastShot || 0) > 400) {
+        me.lastShot = now;
+        broadcast(sea, { t: 'shot', id, o: msg.o, d: msg.d }, id);
+      }
+    } else if (msg.t === 'patch') {
+      // A crewmate mends a sprung plank aboard another captain's ship: tell that captain.
+      const owner = sea.sailors.get(Number(msg.to));
+      const k = Number(msg.k);
+      if (owner && owner !== me && Number.isInteger(k) && k >= 0 && k < 8 && me.state?.p?.s === owner.id) send(owner.ws, { t: 'patch', k });
     } else if (msg.t === 'hitShark') {
       hitShark(sea, me, msg, broadcast);
     } else if (msg.t === 'hitMon') {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Character } from '../entities/character';
-import { Ship, HELM_POS, HALF_LEN, halfWidth, deckHeight, DECK_Y } from '../entities/ship';
+import { Ship, HELM_POS, HALF_LEN, halfWidth, deckHeight, DECK_Y, GUNS, gunStation, HOLE_SPOTS } from '../entities/ship';
 import { heightAt } from '../world/waves';
 import { terrainHeight, safeAt } from '../world/islands';
 import { resolve, platformAt, platformNear, underPlatform, roomAt, clampInRoom } from '../world/collide';
@@ -29,6 +29,8 @@ const tmpM = new THREE.Matrix4();
 export class Player {
   readonly character: Character;
   mode: Mode = 'deck';
+  /** Which of the ship's guns the sailor is working, or -1. */
+  gun = -1;
   ship: ShipRef | null = null;
   local = new THREE.Vector3(0, DECK_Y, 1.5); // position in ship frame
   world = new THREE.Vector3(); // position in world frame
@@ -116,6 +118,7 @@ export class Player {
     this.camYaw += h;
     this.yaw += h;
     this.ship = null;
+    this.gun = -1;
     this.jumpY = 0;
     this.vy = 0;
     this.mode = mode;
@@ -200,6 +203,21 @@ export class Player {
 
   private updateDeck(dt: number, input: Input, fwd: number, strafe: number, sprint: boolean, ships: ShipRef[]) {
     const ref = this.ship!;
+    if (this.gun >= 0) {
+      // Working a gun: stood behind it, looking out along the barrel through its port.
+      const st = gunStation(this.gun), side = GUNS[this.gun].side;
+      this.local.set(st.x, deckHeight(st.z), st.z);
+      this.speed = 0;
+      this.jumpY = 0; this.vy = 0;
+      const out = -side * Math.PI / 2;
+      this.yaw = out;
+      const off = Math.atan2(Math.sin(this.camYaw - out), Math.cos(this.camYaw - out));
+      this.camYaw = out + THREE.MathUtils.clamp(off, -0.7, 0.7);
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch, -0.5, 0.45);
+      this.hint = ref.ship.reload[this.gun] > 0 ? 'Loading…  ·  E  leave the gun' : 'Click  fire  ·  E  leave the gun';
+      if (input.tap('KeyE') || input.tap('Space')) this.gun = -1;
+      return;
+    }
     const mv = this.moveVector(fwd, strafe);
     const spd = sprint ? 6.2 : 3.6;
     this.speed = mv.length() * spd;
@@ -249,6 +267,22 @@ export class Player {
       } else this.hint = "This is another captain's ship. Only they can steer.";
     } else if (nearRail) {
       this.hint = 'Space  leap overboard';
+    }
+    // The guns: step up behind one to work it.
+    // (A sprung plank underfoot comes first: E mends it.)
+    const onHole = HOLE_SPOTS.some((h, k) => (ref.ship.holes & (1 << k)) && Math.hypot(nx - h.x, nz - h.z) < 1.25);
+    if (!this.hint.startsWith('E') && !onHole) {
+      for (let i = 0; i < GUNS.length; i++) {
+        const st = gunStation(i);
+        if (Math.hypot(nx - st.x, nz - st.z) > 0.75 || floor !== DECK_Y) continue;
+        this.hint = 'E  man the gun';
+        if (input.tap('KeyE')) {
+          this.gun = i;
+          this.camYaw = -GUNS[i].side * Math.PI / 2;
+          this.camPitch = -0.12;
+          return;
+        }
+      }
     }
     // Hop to a ship moored right alongside.
     if (input.tap('KeyE') && this.mode === 'deck' && !this.hint.startsWith('E')) {
@@ -490,7 +524,9 @@ export class Player {
       swimming: this.mode === 'swim' || this.mode === 'dive',
       steering: this.mode === 'helm' ? this.ship!.ship.state.rudder : undefined,
     });
-    c.setVisible(!(this.firstPerson || this.zoom));
+    // In first person you still see your own arms, chest and feet; the spyglass hides it all.
+    c.setVisible(!this.zoom);
+    c.setHeadless(this.firstPerson);
     this.bobT += dt * this.speed;
     void time;
   }
@@ -505,6 +541,8 @@ export class Player {
     if (fp) {
       const eye = this.world.clone();
       eye.y += this.mode === 'swim' ? 1.5 : 1.65 + Math.sin(this.bobT * 2.2) * 0.03;
+      // A little ahead of the neck, so looking down shows your chest and feet, not inside them.
+      if (!this.zoom) { eye.x -= Math.sin(yaw) * 0.07; eye.z -= Math.cos(yaw) * 0.07; }
       cam.position.copy(eye);
       cam.rotation.set(0, 0, 0);
       cam.rotation.order = 'YXZ';
@@ -514,7 +552,7 @@ export class Player {
       return;
     }
     const helm = this.mode === 'helm';
-    const dist = helm ? Math.max(this.camDist, 1) * 2.6 + 4 : this.camDist;
+    const dist = helm ? Math.max(this.camDist, 1) * 2.6 + 4 : this.gun >= 0 ? Math.min(this.camDist, 4.5) : this.camDist;
     const target = helm && this.ship
       ? new THREE.Vector3(this.ship.ship.state.x, this.ship.ship.y + 5.5, this.ship.ship.state.z)
       : this.world.clone().add(new THREE.Vector3(0, 1.5, 0));

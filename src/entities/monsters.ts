@@ -182,6 +182,8 @@ export interface MonsterHooks {
   /** The Hushveil lets go its ink: the water goes dark for anyone close. */
   onInk(pos: THREE.Vector3): void;
   onStruck(mine: boolean, exposed: boolean): void;
+  /** Round shot broke off its attack. */
+  onStagger(mine: boolean, name: string, pos: THREE.Vector3): void;
   onKill(mine: boolean, name: string, pos: THREE.Vector3): void;
   onLoot(items: string[], bestiary: string): void;
 }
@@ -213,8 +215,10 @@ export class Monsters {
         alive: () => v.pose !== 'dead' && v.visible,
         strike: (dmg) => {
           if (v.pose === 'dead') return null;
-          if (this.hooks.online()) this.hooks.send({ t: 'hitMon', id, dmg });
-          else this.apply(this.local.hit(id, dmg, 0));
+          // More than any harpoon does: it is round shot from a ship's gun.
+          const gun = dmg > 3;
+          if (this.hooks.online()) this.hooks.send({ t: 'hitMon', id, dmg, gun });
+          else this.apply(this.local.hit(id, dmg, 0, gun));
           return null;
         },
       });
@@ -242,7 +246,8 @@ export class Monsters {
       else if (ev.e === 'ram') { if (ev.prey === me) this.hooks.onRam(ev.dmg); }
       else if (ev.e === 'flare') this.hooks.onFlare(v.pos);
       else if (ev.e === 'ink') this.hooks.onInk(v.pos);
-      else if (ev.e === 'struck') this.hooks.onStruck(ev.by === me, ev.dmg > 3);
+      else if (ev.e === 'struck') this.hooks.onStruck(ev.by === me, v.exposed);
+      else if (ev.e === 'stagger') { v.warning.stop(); this.hooks.onStagger(ev.by === me, spec.name, v.pos); }
       else if (ev.e === 'kill') {
         const mine = ev.by.includes(me);
         this.hooks.onKill(mine, spec.name, v.pos);
@@ -291,10 +296,10 @@ export class Monsters {
     return { name: s.name, title: s.title, dx: best.pos.x - at.x, dz: best.pos.z - at.z, dist: bd };
   }
 
-  update(dt: number, time: number, me: { pos: THREE.Vector3; inWater: boolean; onShip: boolean }, eye: THREE.Vector3) {
+  update(dt: number, time: number, me: { pos: THREE.Vector3; inWater: boolean; onShip: boolean; heading?: number }, eye: THREE.Vector3) {
     const now = performance.now();
     if (!this.hooks.online()) {
-      this.apply(this.local.step(dt, [{ id: 0, x: me.pos.x, y: me.pos.y, z: me.pos.z, inWater: me.inWater, onShip: me.onShip }]));
+      this.apply(this.local.step(dt, [{ id: 0, x: me.pos.x, y: me.pos.y, z: me.pos.z, inWater: me.inWater, onShip: me.onShip, h: me.heading }]));
       for (const s of this.local.snapshot()) this.views[s[0]].snaps = [{ t: now, s }];
     }
     const at = this.hooks.online() ? now - DELAY : now;

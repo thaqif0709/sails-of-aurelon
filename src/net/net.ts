@@ -2,7 +2,7 @@ import type { PlayerNet } from '../player/player';
 import type { SharkEvent, SharkSnap } from '../shared/sharks';
 import type { MonsterEvent, MonsterSnap } from '../shared/monsters';
 
-export interface ShipNet { x: number; z: number; h: number; sp: number; sl: number; r: number; st: [number, number, number] }
+export interface ShipNet { x: number; z: number; h: number; sp: number; sl: number; r: number; st: [number, number, number]; /** Sprung planks, as a bitmask. */ ho?: number }
 export interface SailorState { ship: ShipNet; p: PlayerNet }
 export interface SailorInfo { id: number; name: string; look: Record<string, number>; state: SailorState | null }
 
@@ -19,6 +19,10 @@ type Handlers = {
   monsterEvents(list: MonsterEvent[]): void;
   look(id: number, look: Record<string, number>, name: string): void;
   emote(id: number, e: string): void;
+  /** Another crew's gun went off: where, and which way. */
+  shot(o: [number, number, number], d: [number, number, number]): void;
+  /** A crewmate mended plank `k` aboard our ship. */
+  patch(k: number): void;
   status(s: 'connecting' | 'online' | 'offline' | 'full'): void;
   /** A chat line (global, friends, or a note from the server). */
   chat(line: ChatLine): void;
@@ -78,6 +82,8 @@ export class SeaLink {
         case 'monEv': this.h.monsterEvents(m.list); break;
         case 'look': this.h.look(m.id, m.look, m.name); break;
         case 'emote': this.h.emote(m.id, m.e); break;
+        case 'shot': this.h.shot(m.o, m.d); break;
+        case 'patch': this.h.patch(m.k); break;
         case 'pong': this.h.clock(m.clock + (performance.now() - m.c) / 2); break;
         case 'full': this.h.status('full'); break;
         case 'chat': this.h.chat(m); break;

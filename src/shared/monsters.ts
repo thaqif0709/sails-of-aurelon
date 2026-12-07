@@ -5,7 +5,8 @@
  *
  * Every attack has a tell (a pose and a moment of warning) before it lands, so sailors
  * who watch can get clear. Some attacks leave the monster exposed afterwards: strikes
- * then do double damage.
+ * then do double damage. A ship's gun that hits a monster while it winds up breaks the
+ * attack off and leaves it reeling.
  */
 import { terrainHeight, safeAt, SAFE_ZONES } from './terrain.ts';
 import { WRECKS, type Spot } from './sites.ts';
@@ -14,7 +15,8 @@ export type MonsterKind = 'knellbloom' | 'gallowmane' | 'vesperwick' | 'wreckbac
 export type Pose = 'idle' | 'move' | 'tell' | 'attack' | 'hurt' | 'dead';
 export const POSE_LIST: Pose[] = ['idle', 'move', 'tell', 'attack', 'hurt', 'dead'];
 
-export interface Prey { id: number; x: number; y: number; z: number; inWater: boolean; onShip?: boolean }
+/** `h` is the ship's heading, for prey aboard one. */
+export interface Prey { id: number; x: number; y: number; z: number; inWater: boolean; onShip?: boolean; h?: number }
 
 export type MonsterEvent =
   /** A wind-up: which attack, where it is aimed and at whom, so the game can mark the water. */
@@ -24,6 +26,8 @@ export type MonsterEvent =
   | { e: 'flare'; mon: number }
   | { e: 'ink'; mon: number }
   | { e: 'struck'; mon: number; by: number; dmg: number }
+  /** Round shot caught it winding up: the attack is broken off and it reels, exposed. */
+  | { e: 'stagger'; mon: number; by: number }
   | { e: 'kill'; mon: number; by: number[] };
 
 /** One monster on the wire: id, x, y, z, yaw, pose, hp, flags (2 visible, 4 exposed). */
@@ -60,7 +64,7 @@ export const SPECS: Record<MonsterKind, Spec> = {
     ],
   },
   gallowmane: {
-    name: 'Gallowmane', title: 'the Wake-Weaver', hp: 32, radius: 3.5, aggro: 45, leash: 90, speed: 7, layer: 'surface', huntsShips: true, stand: 14,
+    name: 'Gallowmane', title: 'the Wake-Weaver', hp: 64, radius: 3.5, aggro: 45, leash: 90, speed: 7, layer: 'surface', huntsShips: true, stand: 14,
     loot: [
       { id: 'bellowsheart', name: 'Bellows heart', value: 300, blurb: 'Still hot. Shipwrights pay for it to temper sky-steel.' },
       { id: 'manerope', name: 'Mane-rope', value: 95, blurb: 'A hank of its rope-like mane, stronger than hemp.' },
@@ -166,8 +170,8 @@ export const ATTACKS: Record<string, Attack> = {
   chimes: { name: 'Reaping Chimes', tell: 0.9, act: 1.8 },
   // Gallowmane
   strike: { name: 'Bellows Strike', tell: 1.0, act: 0.7 },
-  noose: { name: 'Wake Noose', tell: 1.3, act: 4.5, exposed: 1.5 },
-  fluke: { name: 'Fluke Scythe', tell: 0.9, act: 0.5 },
+  noose: { name: 'Wake Noose', tell: 2.0, act: 4.5, exposed: 3.5 },
+  fluke: { name: 'Fluke Scythe', tell: 1.6, act: 0.5 },
   // Vesperwick
   gulp: { name: 'Tidal Gulp', tell: 1.1, act: 0.9, exposed: 2 },
   lash: { name: 'Stern Lash', tell: 1.0, act: 0.5 },
@@ -210,11 +214,15 @@ export class MonsterPack {
     return [m.id, r2(m.x), r2(m.y), r2(m.z), r2(m.yaw), POSE_LIST.indexOf(m.pose), m.hp, (m.visible ? 2 : 0) | (m.exposed ? 4 : 0)];
   }
 
-  /** A harpoon strike from sailor `by`. Exposed monsters take double. */
-  hit(id: number, dmg: number, by: number): MonsterEvent[] {
+  /**
+   * A strike from sailor `by`. Exposed monsters take double. `heavy` is round shot from
+   * a ship's gun: landed during a wind-up, it breaks the attack off.
+   */
+  hit(id: number, dmg: number, by: number, heavy = false): MonsterEvent[] {
     const m = this.monsters[id];
     if (!m || !m.alive) return [];
     const d = m.exposed ? dmg * 2 : dmg;
+    const stagger = heavy && m.pose === 'tell';
     m.hp = Math.max(0, m.hp - d);
     m.hitters.add(by);
     // Being struck makes it turn on whoever did it, if it has no prey yet.
@@ -226,6 +234,10 @@ export class MonsterPack {
       const all = [...m.hitters];
       m.hitters.clear();
       return [{ e: 'struck', mon: id, by, dmg: d }, { e: 'kill', mon: id, by: all }];
+    }
+    if (stagger) {
+      m.pose = 'hurt'; m.timer = 2.2; m.attack = null; m.cooldown = 2;
+      return [{ e: 'struck', mon: id, by, dmg: d }, { e: 'stagger', mon: id, by }];
     }
     return [{ e: 'struck', mon: id, by, dmg: d }];
   }
@@ -308,6 +320,16 @@ export class MonsterPack {
         if (m.timer <= 0) {
           const ex = m.attack?.exposed ?? 0;
           m.vx = m.vz = 0;
+          if (m.attack === ATTACKS.noose) {
+            // Spent, it slides off and wallows a few fathoms off the beam, under the guns.
+            const ship = prey.find((p) => p.id === m.target && p.onShip);
+            if (ship) {
+              const h = ship.h ?? 0, rx = Math.cos(h), rz = -Math.sin(h);
+              const side = (m.x - ship.x) * rx + (m.z - ship.z) * rz >= 0 ? 1 : -1;
+              m.x = ship.x + rx * side * 4; m.z = ship.z + rz * side * 4;
+              m.vx = rx * side * 30; m.vz = rz * side * 30;
+            }
+          }
           if (ex) { m.pose = 'hurt'; m.timer = ex; } else this.recover(m);
         }
         break;
@@ -404,7 +426,9 @@ export class MonsterPack {
         break;
       }
       case 'fluke':
+        // The tail comes down across the deck: it bruises the crew and stoves in a plank.
         this.hurtAll(m, prey, (p) => !!p.onShip && Math.hypot(p.x - m.aim.x, p.z - m.aim.z) < 10, 12, out);
+        for (const p of prey) if (p.onShip && Math.hypot(p.x - m.aim.x, p.z - m.aim.z) < 10) out.push({ e: 'ram', mon: m.id, prey: p.id, dmg: 5 });
         break;
       case 'gulp': {
         const dx = m.aim.x - m.x, dz = m.aim.z - m.z, l = Math.hypot(dx, dz) || 1;
@@ -468,7 +492,7 @@ export class MonsterPack {
         if (every(1.5)) {
           const ship = prey.find((p) => p.id === m.target && p.onShip);
           if (ship) {
-            out.push({ e: 'ram', mon: m.id, prey: ship.id, dmg: 12 });
+            out.push({ e: 'ram', mon: m.id, prey: ship.id, dmg: 7 });
             m.x += (ship.x - m.x) * 0.5; m.z += (ship.z - m.z) * 0.5;
           }
         }

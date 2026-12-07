@@ -492,6 +492,11 @@ export class Character {
   }
 
   setVisible(v: boolean) { this.root.visible = v; }
+  /** Seen through their own eyes: only the arms and legs are drawn, so the view stays clear. */
+  setHeadless(on: boolean) {
+    const limbs: THREE.Object3D[] = [this.armL, this.armR, this.legL, this.legR];
+    for (const c of this.body.children) if (!limbs.includes(c)) c.visible = !on;
+  }
 
   /**
    * Give them something to hold: on the body (fixed to the torso, e.g. a fiddle under the

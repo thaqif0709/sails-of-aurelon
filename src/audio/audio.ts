@@ -776,7 +776,7 @@ export class SeaAudio {
     return dur;
   }
 
-  sfx(name: 'splash' | 'dive' | 'surface' | 'throw' | 'strike' | 'kill' | 'catch' | 'bite' | 'tell' | 'coin' | 'chest' | 'pearl' | 'hurt' | 'gasp' | 'buy' | 'bubble') {
+  sfx(name: 'splash' | 'dive' | 'surface' | 'throw' | 'strike' | 'kill' | 'catch' | 'bite' | 'tell' | 'coin' | 'chest' | 'pearl' | 'hurt' | 'gasp' | 'buy' | 'bubble' | 'cannon') {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime + 0.01;
     const r = 0.9 + Math.random() * 0.2;
@@ -799,6 +799,7 @@ export class SeaAudio {
       case 'tell': this.tone(t, 70, 55, 0.9, 'sawtooth', 0.12, 0.4); this.burst(t, 0.8, 'bandpass', 300, 900, 6, 0.12, 0.4); break;
       case 'hurt': this.tone(t, 220, 90, 0.25, 'square', 0.08, 0.05); break;
       case 'gasp': this.burst(t, 0.5, 'bandpass', 1400, 600, 1.5, 0.25, 0.1); break;
+      case 'cannon': this.tone(t, 95 * r, 32, 0.7, 'sine', 0.5, 0.01); this.burst(t, 0.5, 'lowpass', 1800, 140, 0.8, 0.9, 0.01); this.burst(t + 0.08, 1.1, 'bandpass', 420, 160, 0.7, 0.3, 0.2); break;
       case 'bubble': this.tone(t, 400 * r * 1.5, 900 * r * 1.5, 0.09, 'sine', 0.05, 0.4); break;
     }
   }

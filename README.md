@@ -73,7 +73,9 @@ Ships wait in Tidehaven in the first free berth along the two piers, then at anc
 | Space | Jump. Jump past the rail to go overboard |
 | Shift | Run, swim faster |
 | C or Ctrl | Dive from the surface, swim down underwater |
-| Left click | Throw the harpoon (when the pointer is locked) |
+| Left click | Throw the harpoon (when the pointer is locked). At a gun: fire |
+| E (behind a ship's gun) | Man the gun: it follows your aim. Click to fire; three seconds to load again. E or Space to step away |
+| Hold E (on a sprung plank) | Mend it |
 | Mouse | Look (click the game to lock the pointer) |
 | Wheel | Camera distance |
 | Shift (tap, in the water) | Dash: a quick burst the way you are swimming. Blows that land mid-dash miss you. 1.6 s to recover; costs a little air when diving |
@@ -138,12 +140,16 @@ Five great monsters haunt the sea. Each is meant for a crew of three or four, an
 | Monster | Where | How it fights |
 | --- | --- | --- |
 | **Knellbloom**, the Drowned Bell | Mid-water beside the Merry Widow wreck, about 14 m down | The Toll: a stinging ring out to 15 m (dive below the rim to dodge), then its heart is bared. Reaping Chimes: a spinning sweep at bell height; right under the bell is safe. |
-| **Gallowmane**, the Wake-Weaver | The open channel between Dawnwatch, Palm Key and Lantern Cay, at the surface | Hunts ships as well as swimmers. Bellows Strike bites one sailor; Wake Noose coils the hull and crushes it; Fluke Scythe sweeps the deck. |
+| **Gallowmane**, the Wake-Weaver | The open channel between Dawnwatch, Palm Key and Lantern Cay, at the surface | A ship fight: bring guns. Bellows Strike bites a swimmer; Wake Noose coils the hull and crushes it, then it wallows off the beam for 3.5 s, right under the guns; Fluke Scythe sweeps the deck and stoves in a plank. Round shot that hits it while it winds up breaks the attack off. |
 | **Vesperwick**, the Drowned Beacon | The floor of the Saltglass Deep, 45 m down (you need the best pressure suit) | Tidal Gulp lunges 12 m at its prey; Stern Lash punishes anyone behind it; Snuff and Flare blinds everyone nearby. |
 | **Wreckback**, the Galleon That Walks | The sand beside the Sorrowmere wreck, about 25 m down | Keel Hammer smashes where you stood (then its claw is stuck); Silt Broadside hits everyone close; Splinter Charge runs a straight lane. |
 | **Hushveil**, the Ink Abbot | Mid-water in the deep east of Lantern Cay; it follows divers up and down | Ink Shroud: a stinging, blinding cloud 12 m across for three seconds (swim straight out), then it hangs spent for 2.5 s. Votive Grasp: two long arms snap shut where you were. Hood Bolt: it jets straight through where you were. |
 
 Where an attack will land is drawn in the water as it winds up: a red cage round the monster, a cage where it is aimed, or a lane it will come down. While you are inside one the screen's edge glows and tells you to get clear. A red arrow at the edge of the screen points at a hunting monster you can't see. Every attack has a warning: the monster's name and the attack's name flash on screen, and the monster winds up for about a second. Get clear then. After some attacks the monster is **exposed** (its health bar turns gold) and strikes do double damage. Everyone who struck a monster gets its three trophies when it dies; the curio dealer in Tidehaven buys them. A slain monster returns after five minutes.
+
+**Ships' guns.** Every ship carries six guns, three a side. Step up behind one and press E to man it: the barrel follows your aim as far as its port allows, a click fires, and it takes three seconds to load again. Round shot does 6 damage (the best harpoon does 3) and reaches far further, but only hits what is at the surface. A hit while a monster is winding up **staggers** it: the attack is broken off and it reels, exposed, for two seconds. The sail keeps drawing while you work a gun, so a lone captain can set a course and run to the guns; a crew can steer, shoot and mend at once. Other crews see and hear your shots.
+
+**Sprung planks.** A monster's blow on the hull can spring a plank in the deck (up to four at once). Water spouts from it and the hull loses a point every four seconds for each one, until someone kneels on it and holds E. Crewmates can mend planks aboard your ship. A shipwright's repair closes them all.
 
 ### URL options (for testing)
 

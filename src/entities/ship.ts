@@ -18,6 +18,22 @@ export const QUARTER_Z = 3.6;
 export const HELM_POS = new THREE.Vector3(0, QUARTER_Y, 5.2);
 export const HALF_LEN = 8;
 
+/** The six guns, three a side: which side (+1 starboard, -1 port) and where along the deck. */
+export const GUNS: { side: number; z: number }[] = [-1, 1].flatMap((side) => [-3.0, -0.6, 1.8].map((z) => ({ side, z })));
+const GUN_Y = 0.37; // barrel axis above the deck
+/** Where the trunnions sit in a gun's own frame (x out through the side). */
+const TRUNNION_X = 0.18;
+export const GUN_RELOAD = 3;
+/** Where a gunner stands to work gun `i`, in ship-local coordinates. */
+export function gunStation(i: number): { x: number; z: number } {
+  const g = GUNS[i];
+  return { x: g.side * (halfWidth(g.z) - 1.95), z: g.z };
+}
+/** Where planks can spring in a fight, on the main deck clear of the guns and the hatch. */
+export const HOLE_SPOTS: { x: number; z: number }[] = [
+  { x: -1.3, z: -4.4 }, { x: 1.2, z: -1.8 }, { x: -1.4, z: 0.6 }, { x: 1.3, z: 2.9 }, { x: 0.2, z: -5.6 }, { x: -0.2, z: 2.6 },
+];
+
 const HULL_SAMPLES = [-HALF_LEN - 0.3, -6.5, -5, -3.5, -1.5, 0.5, 2.5, 4.5, 6, 7.5];
 
 export function halfWidth(lz: number): number {
@@ -169,6 +185,28 @@ class Fittings {
   }
 }
 
+/** One gun barrel, built about its trunnions with the muzzle along +x: shared by every gun. */
+let barrelGeo: THREE.BufferGeometry | null = null;
+function barrelGeometry(): THREE.BufferGeometry {
+  if (barrelGeo) return barrelGeo;
+  const F = new Fittings();
+  const iron = '#2a2a30', ironL = '#3c3c44';
+  const g = new THREE.Matrix4().makeTranslation(-TRUNNION_X, 0, 0);
+  // Tapered, with reinforcing rings, a muzzle swell and the cascabel.
+  F.cylX(0.105, 0.165, 1.5, 10, iron, g, 0.5, 0, 0);
+  F.cylX(0.17, 0.17, 0.07, 10, ironL, g, -0.2, 0, 0);
+  F.cylX(0.15, 0.15, 0.06, 10, ironL, g, 0.38, 0, 0);
+  F.cylX(0.135, 0.12, 0.12, 10, ironL, g, 1.2, 0, 0);
+  F.cylX(0.05, 0.05, 0.1, 6, iron, g, -0.3, 0, 0);
+  F.add(new THREE.SphereGeometry(0.075, 8, 6), iron, new THREE.Matrix4().multiplyMatrices(g, new THREE.Matrix4().makeTranslation(-0.38, 0, 0)));
+  barrelGeo = F.mesh(new THREE.MeshBasicMaterial()).geometry;
+  return barrelGeo;
+}
+const MUZZLE_X = 1.26 - TRUNNION_X;
+const HOLE_GEO = new THREE.CircleGeometry(0.42, 7).rotateX(-Math.PI / 2);
+const SPLINTER_GEO = new THREE.BoxGeometry(0.5, 0.05, 0.11);
+const SPOUT_GEO = new THREE.ConeGeometry(0.16, 1, 6).translate(0, 0.5, 0);
+
 function box(w: number, h: number, d: number, color: string) {
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toonMaterial({ color }));
 }
@@ -191,6 +229,12 @@ export class Ship {
   private wake: Wake;
   style: ShipStyle;
   grounded = 0;
+  /** Each gun's barrel, pivoting on its trunnions, and how long until it is loaded again. */
+  private barrels: { pivot: THREE.Group; mesh: THREE.Mesh; recoil: number }[] = [];
+  readonly reload = GUNS.map(() => 0);
+  /** Sprung planks, as a bitmask over HOLE_SPOTS. */
+  holes = 0;
+  private holeMeshes: (THREE.Group | null)[] = HOLE_SPOTS.map(() => null);
 
   constructor(style: ShipStyle, withLight: boolean) {
     this.style = { ...style };
@@ -221,6 +265,24 @@ export class Ship {
     const mat = surfaceMaterial({ side: THREE.DoubleSide }, { local: true });
     this.hull.add(new THREE.Mesh(buildHull(this.style), mat));
     this.hull.add(this.buildFittings());
+    // The barrels sit on their carriages as separate pieces, so a gunner can train them.
+    const iron = surfaceMaterial({}, { local: true });
+    const was = this.barrels;
+    this.barrels = GUNS.map(({ side, z }, i) => {
+      const mount = new THREE.Group();
+      mount.position.set(side * (halfWidth(z) - 0.95), DECK_Y, z);
+      mount.rotation.y = side > 0 ? 0 : Math.PI;
+      const pivot = new THREE.Group();
+      pivot.position.set(TRUNNION_X, GUN_Y, 0);
+      pivot.rotation.order = 'YZX';
+      if (was[i]) pivot.rotation.copy(was[i].pivot.rotation);
+      const mesh = new THREE.Mesh(barrelGeometry(), iron);
+      pivot.add(mesh);
+      mount.add(pivot);
+      this.hull.add(mount);
+      return { pivot, mesh, recoil: 0 };
+    });
+    this.holeMeshes = HOLE_SPOTS.map(() => null);
 
     // Rails along both sides.
     const railMat = toonMaterial({ color: '#6a4a30' });
@@ -318,10 +380,9 @@ export class Ship {
     const F = new Fittings();
     const hullHex = '#' + new THREE.Color(HULL_COLORS[this.style.hull % HULL_COLORS.length]).multiplyScalar(1.25).getHexString();
     const trim = TRIM_COLORS[this.style.trim % TRIM_COLORS.length];
-    const iron = '#2a2a30', ironL = '#3c3c44', oak = '#8a5a34', oakD = '#5a3a22', truck = '#4a3020', rope = '#b89a68', tar = '#2e241c';
+    const iron = '#2a2a30', oak = '#8a5a34', oakD = '#5a3a22', truck = '#4a3020', rope = '#b89a68', tar = '#2e241c';
     const WOOD = 3;
     // ── guns: three a side, each through a port with its lid hinged open above.
-    const GUN_Y = 0.37; // barrel axis above the deck
     for (const side of [-1, 1]) {
       for (const z of [-3.0, -0.6, 1.8]) {
         const wall = halfWidth(z);
@@ -338,13 +399,6 @@ export class Ship {
           F.box(0.1, 0.09, 0.52, oakD, g, ax, 0.12, 0, WOOD);
           for (const wz of [-0.25, 0.25]) F.wheel(0.12, 0.07, truck, g, ax, 0.12, wz);
         }
-        // Barrel: tapered, with reinforcing rings, a muzzle swell and the cascabel.
-        F.cylX(0.105, 0.165, 1.5, 10, iron, g, 0.5, GUN_Y, 0);
-        F.cylX(0.17, 0.17, 0.07, 10, ironL, g, -0.2, GUN_Y, 0);
-        F.cylX(0.15, 0.15, 0.06, 10, ironL, g, 0.38, GUN_Y, 0);
-        F.cylX(0.135, 0.12, 0.12, 10, ironL, g, 1.2, GUN_Y, 0);
-        F.cylX(0.05, 0.05, 0.1, 6, iron, g, -0.3, GUN_Y, 0);
-        F.add(new THREE.SphereGeometry(0.075, 8, 6), iron, new THREE.Matrix4().multiplyMatrices(g, new THREE.Matrix4().makeTranslation(-0.38, GUN_Y, 0)));
         // Breeching ropes from the cheeks to the side.
         for (const cz of [-0.24, 0.24]) {
           const a = new THREE.Vector3(-0.1, 0.33, cz).applyMatrix4(g), b = new THREE.Vector3(0.9, 0.42, cz * 1.6).applyMatrix4(g);
@@ -400,6 +454,62 @@ export class Ship {
       F.box(1.1, 0.2, 0.05, oak, hatch, 0, 0.1, k * 0.17);
     }
     return F.mesh(surfaceMaterial({}, { local: true }));
+  }
+
+  /** Train gun `i` on a point in the world, as far as its port allows. */
+  aimGun(i: number, at: THREE.Vector3) {
+    const b = this.barrels[i];
+    if (!b) return;
+    this.group.updateMatrixWorld(true);
+    const d = b.pivot.parent!.worldToLocal(at.clone()).sub(b.pivot.position);
+    b.pivot.rotation.y = THREE.MathUtils.clamp(Math.atan2(-d.z, d.x), -0.62, 0.62);
+    b.pivot.rotation.z = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.5, 0.42);
+  }
+  /** Gun `i`'s muzzle and the way it points, in the world. */
+  muzzle(i: number, pos: THREE.Vector3, dir: THREE.Vector3) {
+    const b = this.barrels[i];
+    this.group.updateMatrixWorld(true);
+    b.pivot.localToWorld(pos.set(MUZZLE_X, 0, 0));
+    b.pivot.localToWorld(dir.set(MUZZLE_X + 1, 0, 0)).sub(pos).normalize();
+  }
+  /** Gun `i` goes off: it kicks back on its carriage and must be loaded again. */
+  fireGun(i: number) {
+    const b = this.barrels[i];
+    if (!b) return;
+    b.recoil = 1;
+    this.reload[i] = GUN_RELOAD;
+  }
+  private showHoles(time: number) {
+    for (let k = 0; k < HOLE_SPOTS.length; k++) {
+      const open = (this.holes & (1 << k)) !== 0;
+      let g = this.holeMeshes[k];
+      if (!open) { if (g) g.visible = false; continue; }
+      if (!g) {
+        g = new THREE.Group();
+        g.position.set(HOLE_SPOTS[k].x, DECK_Y + 0.02, HOLE_SPOTS[k].z);
+        g.add(new THREE.Mesh(HOLE_GEO, new THREE.MeshBasicMaterial({ color: '#120c08' })));
+        const wood = toonMaterial({ color: '#b08a5a' });
+        for (let j = 0; j < 5; j++) {
+          const sp = new THREE.Mesh(SPLINTER_GEO, wood);
+          const a = (j / 5) * Math.PI * 2 + k;
+          sp.position.set(Math.cos(a) * 0.42, 0.08, Math.sin(a) * 0.42);
+          sp.rotation.set(0, -a, 0.5);
+          g.add(sp);
+        }
+        const water = new THREE.MeshBasicMaterial({ color: '#cfeef2', transparent: true, opacity: 0.75, depthWrite: false });
+        for (let j = 0; j < 3; j++) {
+          const spout = new THREE.Mesh(SPOUT_GEO, water);
+          spout.name = 'spout';
+          spout.position.set((j - 1) * 0.14, 0, ((j * 7) % 3 - 1) * 0.1);
+          g.add(spout);
+        }
+        this.hull.add(g);
+        this.holeMeshes[k] = g;
+      }
+      g.visible = true;
+      let j = 0;
+      for (const c of g.children) if (c.name === 'spout') { c.scale.y = 0.5 + 0.45 * Math.abs(Math.sin(time * 7 + k + j * 2.1)); j++; }
+    }
   }
 
   /** Owner-side sailing physics. */
@@ -508,6 +618,13 @@ export class Ship {
     this.lanternMat.color.setRGB(1, 0.77, 0.42).multiplyScalar(0.3 + look.lanterns * (0.95 + 0.05 * Math.sin(time * 11)));
     if (this.light) this.light.intensity = look.lanterns * 7;
 
+    for (let i = 0; i < this.barrels.length; i++) {
+      const b = this.barrels[i];
+      this.reload[i] = Math.max(0, this.reload[i] - dt);
+      b.recoil = Math.max(0, b.recoil - dt * 2.2);
+      b.mesh.position.x = -0.32 * b.recoil * b.recoil;
+    }
+    this.showHoles(time);
     this.wake.update(dt, this, look, time);
   }
 }

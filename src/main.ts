@@ -13,7 +13,8 @@ import { bardPlaying, tuneAt, TUNE_MS } from './world/hub/tune';
 import { buildIslands, ISLANDS, VILLAGE, HUB, nearestIsland, terrainHeight, safeAt } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
-import { Ship, DECK_Y, hullGap } from './entities/ship';
+import { Ship, DECK_Y, hullGap, HOLE_SPOTS } from './entities/ship';
+import { Cannonade } from './entities/cannon';
 import { Player, type ShipRef } from './player/player';
 import { Input } from './player/input';
 import { SeaLink, type SailorState, type SailorInfo } from './net/net';
@@ -218,6 +219,12 @@ const link = new SeaLink({
     for (const [id, s] of list) if (id !== myId) remotes.get(id)?.push(s);
   },
   look(id, l, name) { remotes.get(id)?.setLook(l, name); },
+  shot(o, d) {
+    const at = new THREE.Vector3(o[0], o[1], o[2]);
+    cannonade.fire(at, new THREE.Vector3(d[0], d[1], d[2]), false);
+    if (at.distanceTo(camera.position) < 260) audio.sfx('cannon');
+  },
+  patch(k) { mendHole(k); },
   emote(id, e) {
     const r = remotes.get(id);
     if (r && e === 'wave') r.wave = 2.5;
@@ -544,7 +551,7 @@ const monsters = new Monsters({
     audio.sfx('tell');
   },
   onHurt: (dmg) => { player.hurt(dmg); audio.sfx('bite'); },
-  onRam: (dmg) => { if (player.ship === myRef) { damageHull(dmg); feed('The hull groans under the coils!', 'new'); } },
+  onRam: (dmg) => { if (player.ship === myRef) { damageHull(dmg); springPlank(); } },
   onFlare: (p) => {
     if (p.distanceTo(player.world) > 40) return;
     flareEl.classList.remove('on');
@@ -558,6 +565,9 @@ const monsters = new Monsters({
     inkEl.classList.add('on');
   },
   onStruck: (mine, exposed) => { if (mine && exposed) feed('A telling strike! (double damage)', 'gold'); },
+  onStagger: (mine, name, p) => {
+    if (mine || p.distanceTo(camera.position) < 120) { feed(`${name} reels from the shot! Its attack is broken.`, 'gold'); audio.sfx('strike'); }
+  },
   onKill: (mine, name, p) => {
     if (mine || p.distanceTo(camera.position) < 90) { audio.sfx('kill'); feed(`${name} is slain!`, 'new'); }
   },
@@ -571,6 +581,12 @@ const monsters = new Monsters({
 scene.add(monsters.group);
 const bossEl = $('boss'), bossName = $('boss-name'), bossBar = $('boss-bar');
 const huntTargets = () => [...creatures.targets, ...sharks.targets, ...monsters.targets];
+
+// The ships' guns: round shot in flight, smoke and splashes.
+const cannonade = new Cannonade();
+scene.add(cannonade.group);
+cannonade.onHit = (killed) => audio.sfx(killed ? 'kill' : 'strike');
+cannonade.onSplash = (at) => { if (at.distanceTo(camera.position) < 120) audio.sfx('splash'); };
 
 const harpoon = new Harpoon();
 scene.add(harpoon.root);
@@ -730,16 +746,34 @@ function keeperLine(spot: TownSpot, info: { lines: string[] }, clock: number, da
 
 // Reefs and rocks scrape the hull (not in a safe harbour); the shipwright mends it.
 myShip.onScrape = (speed) => damageHull(Math.round(speed * 2.5));
-function damageHull(points: number) {
+function damageHull(points: number, quiet = false) {
   if (safeAt(myShip.state.x, myShip.state.z)) return;
   const before = save.hullDamage;
   save.hullDamage = Math.min(maxHull(), save.hullDamage + points);
   if (save.hullDamage === before) return;
-  audio.sfx('strike');
+  if (!quiet) audio.sfx('strike');
   const left = maxHull() - save.hullDamage;
   if (left <= maxHull() * 0.5 && before < maxHull() * 0.5) feed('The hull is holed: she sails slow. A shipwright can mend her.', 'new');
   applyUpgrades();
   persist();
+}
+
+// Sprung planks: a monster's blow opens one, the sea comes in through it until someone
+// kneels and mends it. (Kept on the ship, not in the save: a shipwright's repair or a
+// fresh voyage starts with a tight deck.)
+let leakT = 0, patchT = 0;
+function springPlank() {
+  if (safeAt(myShip.state.x, myShip.state.z)) return;
+  const shut = HOLE_SPOTS.map((_, k) => k).filter((k) => !(myShip.holes & (1 << k)));
+  if (shut.length <= HOLE_SPOTS.length - 4) { feed('The hull groans!', 'new'); return; }
+  myShip.holes |= 1 << shut[Math.floor(Math.random() * shut.length)];
+  feed('A plank has sprung! Mend it before she fills.', 'new');
+}
+function mendHole(k: number) {
+  if (!(myShip.holes & (1 << k))) return;
+  myShip.holes &= ~(1 << k);
+  audio.sfx('buy');
+  feed(myShip.holes ? 'Plank mended. More to do!' : 'Plank mended. She is tight again.', 'gold');
 }
 
 /** Counters and boards in Tidehaven: what 'E' does at each 'use:' spot. */
@@ -821,6 +855,7 @@ function renderTrade() {
     row('Mend the hull', `Hull ${maxHull() - dmg} / ${maxHull()}`, dmg ? `Repair ${cost} g` : 'Sound', dmg > 0 && save.gold >= cost, () => {
       save.gold -= cost;
       save.hullDamage = 0;
+      myShip.holes = 0;
       applyUpgrades();
       audio.sfx('buy');
       feed('Hull mended', 'new');
@@ -1356,13 +1391,51 @@ function frame(now: number) {
 
     // The harpoon: thrown toward the crosshair.
     const hand = player.world.clone().add(new THREE.Vector3(0, player.mode === 'dive' ? 0.5 : 1.3, 0));
-    if (input.firePressed && harpoon.ready && player.mode !== 'helm' && blackoutT <= 0) {
+    // Working a gun: it follows the crosshair, and a click sets it off.
+    if (player.gun >= 0 && player.ship) {
+      const ship = player.ship.ship, g = player.gun;
+      camera.getWorldDirection(tmp);
+      ship.aimGun(g, camera.position.clone().addScaledVector(tmp, 90));
+      if (input.firePressed && ship.reload[g] <= 0 && blackoutT <= 0) {
+        const from = new THREE.Vector3(), dir = new THREE.Vector3();
+        ship.muzzle(g, from, dir);
+        ship.fireGun(g);
+        cannonade.fire(from, dir, true);
+        audio.sfx('cannon');
+        if (link.online) link.send({ t: 'shot', o: from.toArray().map((n) => +n.toFixed(2)), d: dir.toArray().map((n) => +n.toFixed(3)) });
+      }
+    } else if (input.firePressed && harpoon.ready && player.mode !== 'helm' && blackoutT <= 0) {
       camera.getWorldDirection(tmp);
       const aim = camera.position.clone().addScaledVector(tmp, harpoon.range + 6);
       const from = player.firstPerson ? camera.position.clone().addScaledVector(tmp, 0.6) : hand.clone();
       harpoon.fire(from, aim.sub(from), t);
     }
     harpoon.update(dt, t, hand, huntTargets());
+
+    // Sprung planks let the sea in; kneel on one and hold E to mend it.
+    if (myShip.holes) {
+      if (safeAt(myShip.state.x, myShip.state.z)) leakT = 0;
+      else {
+        leakT += dt * [...HOLE_SPOTS.keys()].filter((k) => myShip.holes & (1 << k)).length;
+        if (leakT > 4) { leakT = 0; damageHull(1, true); }
+      }
+    }
+    let mending = false;
+    if (player.ship && player.mode === 'deck' && player.gun < 0 && player.ship.ship.holes) {
+      const ship = player.ship.ship;
+      const k = HOLE_SPOTS.findIndex((h, i) => (ship.holes & (1 << i)) && Math.hypot(player.local.x - h.x, player.local.z - h.z) < 1.25);
+      if (k >= 0) {
+        mending = input.held('KeyE');
+        if (mending) patchT += dt;
+        player.hint = mending ? `Mending${'.'.repeat(1 + Math.floor(patchT * 3) % 3)}` : 'Hold E  mend the plank';
+        if (patchT > 1.4) {
+          patchT = 0;
+          if (player.ship === myRef) mendHole(k);
+          else { link.send({ t: 'patch', to: player.ship.id, k }); ship.holes &= ~(1 << k); audio.sfx('buy'); }
+        }
+      }
+    }
+    if (!mending) patchT = 0;
 
     // Things to use nearby: clams, chests, the trader.
     let nearUse: (typeof underwater.interactables)[number] | null = null;
@@ -1457,7 +1530,8 @@ function frame(now: number) {
   const inWater = playing && blackoutT <= 0 && (player.mode === 'swim' || player.mode === 'dive');
   creatures.update(dt, t, { pos: player.world, inWater }, camera.position);
   sharks.update(dt, t, { pos: player.world, inWater });
-  monsters.update(dt, t, { pos: player.world, inWater, onShip: !!player.ship }, camera.position);
+  monsters.update(dt, t, { pos: player.world, inWater, onShip: !!player.ship, heading: player.ship?.ship.state.heading }, camera.position);
+  cannonade.update(dt, t, huntTargets());
   if (warnT > 0) { warnT -= dt; if (warnT <= 0) warnEl.classList.remove('on'); }
   {
     const boss = playing ? monsters.nearest(player.world) : null;
@@ -1477,7 +1551,7 @@ function frame(now: number) {
     link.send({
       t: 'state',
       s: {
-        ship: { x: +s.x.toFixed(2), z: +s.z.toFixed(2), h: +s.heading.toFixed(3), sp: +s.speed.toFixed(2), sl: +s.sail.toFixed(2), r: +s.rudder.toFixed(2), st: [profile.ship.hull, profile.ship.sail, profile.ship.trim] },
+        ship: { x: +s.x.toFixed(2), z: +s.z.toFixed(2), h: +s.heading.toFixed(3), sp: +s.speed.toFixed(2), sl: +s.sail.toFixed(2), r: +s.rudder.toFixed(2), st: [profile.ship.hull, profile.ship.sail, profile.ship.trim], ho: myShip.holes || undefined },
         p: player.netState(),
       },
     });
@@ -1782,7 +1856,7 @@ function updateHud(dt: number, dayT: number) {
       }
     }
     threatEl.classList.toggle('on', show);
-    dangerEl.classList.toggle('on', playing && monsters.inDanger());
+    dangerEl.classList.toggle('on', playing && !player.ship && monsters.inDanger());
   }
   airBar.style.width = `${(player.oxygen / player.maxOxygen) * 100}%`;
   airBar.parentElement!.classList.toggle('low', player.oxygen < player.maxOxygen * 0.25);

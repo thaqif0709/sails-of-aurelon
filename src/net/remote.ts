@@ -82,6 +82,7 @@ export class RemoteSailor {
     st.speed = A.sp + (B.sp - A.sp) * f;
     st.sail = A.sl + (B.sl - A.sl) * f;
     st.rudder = A.r + (B.r - A.r) * f;
+    this.ship.holes = B.ho ?? 0;
     if (B.st) this.ship.setStyle({ hull: B.st[0], sail: B.st[1], trim: B.st[2] });
 
     const pa = a.s.p, pb = b.s.p;
