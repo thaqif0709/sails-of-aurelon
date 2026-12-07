@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { tagSurfaces } from '../../render/surfaces';
 import { toonMaterial } from '../../render/materials';
 import { HUB, HAVEN_LOTS, HAVEN_PATHS, HAVEN_QUAY, HAVEN_PIERS, plazaRadius, havenPaved, havenLotDist } from '../../shared/terrain';
-import { addBoxSolid, addCircle, addPlatform } from '../collide';
+import { addBoxSolid, addCircle, addPlatform, addRoom } from '../collide';
 import { rng, fbm } from '../noise';
 import * as F from '../flora';
 import type { HubKit, HubPiece } from './types';
@@ -61,8 +61,11 @@ export interface Town {
   group: THREE.Group;
   /** Named points in world space: 'npc:barkeep', 'use:shop', ... with the piece they belong to. */
   spots: TownSpot[];
-  /** cam: the camera's position, so roofs lift away when you look around indoors. */
-  update(dt: number, time: number, night: number, cam?: THREE.Vector3): void;
+  /**
+   * cam: the camera's position, so roofs lift away when you look around indoors. people:
+   * where sailors and townsfolk stand, so doors open for them.
+   */
+  update(dt: number, time: number, night: number, cam?: THREE.Vector3, people?: { x: number; z: number }[]): void;
   /** The lamp posts, in HAVEN_LAMPS order: set .light to light one. */
   lamps: HubPiece[];
 }
@@ -76,6 +79,8 @@ export function buildTown(): Town {
   const lanterns: THREE.Vector3[] = [];
   const Y = HUB.ground;
   // Roofs to hide while the camera is inside their building.
+  // Doors that swing open for whoever walks up to them.
+  const doors: { leaf: THREE.Object3D; x: number; z: number; swing: number; open: number }[] = [];
   const roofs: { obj: THREE.Object3D; x: number; z: number; c: number; s: number; hw: number; hd: number; top: number }[] = [];
 
   for (const p of LAYOUT) {
@@ -95,6 +100,8 @@ export function buildTown(): Town {
     for (const b of piece.solids) addBoxSolid(tx(b.x, b.z), tz(b.x, b.z), b.w, b.d, b.rot + p.rot, Y + b.y0, Y + b.y1);
     for (const o of piece.circles) addCircle(tx(o.x, o.z), tz(o.x, o.z), o.r, Y + o.y0, Y + o.y1);
     for (const f of piece.platforms) addPlatform(tx(f.x, f.z), tz(f.x, f.z), f.w, f.d, f.rot + p.rot, Y + f.top);
+    for (const r of piece.rooms ?? []) addRoom(tx(r.x, r.z), tz(r.x, r.z), r.w, r.d, r.rot + p.rot, Y + r.y0, Y + r.y1);
+    for (const d of piece.doors ?? []) doors.push({ leaf: d.leaf, x: tx(d.x, d.z), z: tz(d.x, d.z), swing: d.swing, open: 0 });
     piece.group.traverse((o) => {
       if (o.name.endsWith('-roof')) roofs.push({ obj: o, x: wx, z: wz, c, s, hw: piece.footprint.w * 0.45, hd: piece.footprint.d * 0.4, top: Y + 7 });
     });
@@ -128,8 +135,14 @@ export function buildTown(): Town {
     group,
     spots,
     lamps,
-    update(dt, time, night, cam) {
+    update(dt, time, night, cam, people) {
       for (const p of pieces) p.update?.(dt, time, night);
+      for (const d of doors) {
+        const near = people?.some((q) => (q.x - d.x) ** 2 + (q.z - d.z) ** 2 < 2.6 * 2.6) ?? false;
+        // Open briskly, close a little slower, with an ease so it doesn't snap.
+        d.open += ((near ? 1 : 0) - d.open) * Math.min(1, dt * (near ? 6 : 3));
+        d.leaf.rotation.y = d.swing * d.open * d.open * (3 - 2 * d.open);
+      }
       if (!cam) return;
       // Which lit lamps are nearest the camera?
       const want: number[] = [];

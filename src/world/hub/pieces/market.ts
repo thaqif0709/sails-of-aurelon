@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { toonMaterial } from '../../../render/materials';
 import { surfaceMaterial } from '../../../render/surfaces';
 import type { HubKit, HubPiece } from '../types';
+import { buildRoom, carve, roomHoles, type Hole, type RoomSpec } from '../interior';
 
 // ───────────────────────── shared materials ─────────────────────────
 
@@ -70,7 +71,18 @@ class Geo {
   }
   pop(): this { this.stack.pop(); return this; }
 
+  /** Boxes to cut out of everything added from now on (a room and its doorway). */
+  holes: Hole[] = [];
+
   addM(src: THREE.BufferGeometry, col: Col, m: THREE.Matrix4): this {
+    const full = new THREE.Matrix4().multiplyMatrices(this.stack[this.stack.length - 1], m);
+    if (this.holes.length) {
+      const cut = carve(src, full, this.holes);
+      if (cut) { for (const [g2, m2] of cut) this.place(g2, col, m2); return this; }
+    }
+    return this.place(src, col, full);
+  }
+  private place(src: THREE.BufferGeometry, col: Col, full: THREE.Matrix4): this {
     const geo = src.index ? src.toNonIndexed() : src;
     geo.deleteAttribute('uv');
     const pos = geo.getAttribute('position');
@@ -83,7 +95,7 @@ class Geo {
       for (let j = 0; j < 3; j++) { arr[(k + j) * 3] = c.r; arr[(k + j) * 3 + 1] = c.g; arr[(k + j) * 3 + 2] = c.b; }
     }
     geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(this.stack[this.stack.length - 1], m));
+    geo.applyMatrix4(full);
     geo.computeVertexNormals();
     this.tris += pos.count / 3;
     this.parts.push(geo);
@@ -1033,6 +1045,9 @@ function houseA(): HubPiece {
   const SH = A_BLUE;
   const zB = -3.2, zG = 2.5, zU = 2.85, h1 = 2.9, h2 = 2.7, eave = h1 + h2;
   const dG = zG - zB, dU = zU - zB;
+  const room: RoomSpec = { x0: -2.65, x1: 2.65, z0: zB + 0.3, z1: zG - 0.3, zFace: zG, floor: 0.22, ceil: h1 - 0.2,
+    door: { x: -1.35, w: 1.1, h: 2.05, col: '#3a6a8a' }, kind: 'home', wall: '#f2e6cc', seed: 91 };
+  g.holes = win.holes = glow.holes = roomHoles(room);
   // ground floor on a stone plinth, jettied upper floor
   g.box(STONE_D, 6.1, 0.6, dG + 0.1, 0, 0.3, (zG + zB) / 2).box(PLASTER, 5.9, h1, dG, 0, h1 / 2, (zG + zB) / 2);
   g.box(PLASTER, 6.1, h2, dU, 0, h1 + h2 / 2, (zU + zB) / 2);
@@ -1075,6 +1090,9 @@ function houseA(): HubPiece {
   barrel(g, -2.55, 0, zG + 0.45, 0.3, 0.55);
   flowers(g, -2.55, 0.6, zG + 0.45, 0.5, FLOWERS);
   const p = finishHouse(g, win, glow, 1.75, eave + 3.3, -1.6, 6.3, dU + 0.2, (zU + zB) / 2, eave + 2.7);
+  p.solids.splice(0, 1);
+  p.solids.push({ x: 0, z: (zU + zB) / 2, w: 6.3, d: dU + 0.2, rot: 0, y0: h1 - 0.1, y1: eave + 2.7 });
+  buildRoom(p, room);
   p.solids.push({ x: 1.5, z: zG + 0.6, w: 1.4, d: 0.5, rot: 0, y0: 0, y1: 0.55 });
   p.circles.push({ x: -2.55, z: zG + 0.45, r: 0.32, y0: 0, y1: 0.8 });
   return p;
@@ -1085,6 +1103,9 @@ function houseB(): HubPiece {
   const g = new Geo(), win = new Geo(), glow = new Geo();
   const SH = A_GRN, OCHRE = '#ecd09a';
   const zB = -3.1, zF = 2.5, h1 = 3.0, h2 = 2.5, eave = h1 + h2, dep = zF - zB, zc = (zF + zB) / 2;
+  const room: RoomSpec = { x0: -2.8, x1: 2.8, z0: zB + 0.3, z1: zF - 0.3, zFace: zF, floor: 0.2, ceil: h1 - 0.2,
+    door: { x: 1.45, w: 1.1, h: 2.05, col: '#7a3a34' }, kind: 'store', wall: '#e4d8bc', seed: 92 };
+  g.holes = win.holes = glow.holes = roomHoles(room);
   g.box((x, y, z) => ((Math.floor(y / 0.75) + Math.floor((x + z) / 1.5 + 10)) % 2 ? STONE : '#aca18c'), 6.2, h1, dep, 0, h1 / 2, zc);
   g.box(STONE_D, 6.3, 0.4, dep + 0.1, 0, 0.2, zc);
   for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) g.box('#cfc5b0', 0.5 - (k % 2) * 0.14, 0.5, 0.12, sx * (2.87 + (k % 2) * 0.07), 0.7 + k * 0.62, zF + 0.01);
@@ -1132,6 +1153,9 @@ function houseB(): HubPiece {
   g.cyl(TERRA, 0.3, 0.22, 0.4, 6, -2.75, 0.2, zF + 0.5).cyl(WOOD_D, 0.05, 0.06, 0.7, 5, -2.75, 0.75, zF + 0.5).gem(LEAF, 0.42, -2.75, 1.4, zF + 0.5, 1, 1.15, 1).gem(LEAF_D, 0.3, -2.6, 1.15, zF + 0.6);
   g.gem('#e86a8a', 0.07, -2.9, 1.55, zF + 0.72).gem('#f4f0e0', 0.07, -2.6, 1.6, zF + 0.75).gem('#e86a8a', 0.07, -2.7, 1.25, zF + 0.85);
   const p = finishHouse(g, win, glow, 2.3, eave + 3.7, zc - 0.9, 6.4, dep + 0.2, zc, eave + 2.7);
+  p.solids.splice(0, 1);
+  p.solids.push({ x: 0, z: zc, w: 6.4, d: dep + 0.2, rot: 0, y0: h1 - 0.1, y1: eave + 2.7 });
+  buildRoom(p, room);
   p.solids.push({ x: 0, z: zF + 0.3, w: 2.2, d: 0.6, rot: 0, y0: h1 - 0.5, y1: eave });
   p.circles.push({ x: -2.75, z: zF + 0.5, r: 0.32, y0: 0, y1: 1.8 });
   return p;

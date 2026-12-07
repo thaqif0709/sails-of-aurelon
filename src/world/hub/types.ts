@@ -25,6 +25,13 @@ export interface HubPiece {
   update?(dt: number, time: number, night: number): void;
   /** For a lamp: how lit it is (0..1), set by whoever lights it. Unset: it follows night. */
   light?: number;
+  /** Rooms you can walk into (local space, floor y0 to ceiling y1): the camera stays inside them. */
+  rooms?: { x: number; z: number; w: number; d: number; rot: number; y0: number; y1: number }[];
+  /**
+   * Doors that swing open as someone comes near: `leaf` turns about its own Y axis (the
+   * hinge) to `swing` radians when open. (x, z) is the doorway's middle, local space.
+   */
+  doors?: { leaf: THREE.Object3D; x: number; z: number; swing: number }[];
   /** Lanterns that shine at night (local space), so the town can give them real light. */
   lanterns?: { x: number; y: number; z: number }[];
 }

@@ -3,7 +3,7 @@ import { Character } from '../entities/character';
 import { Ship, HELM_POS, HALF_LEN, halfWidth, deckHeight, DECK_Y } from '../entities/ship';
 import { heightAt } from '../world/waves';
 import { terrainHeight, safeAt } from '../world/islands';
-import { resolve, platformAt, platformNear, underPlatform } from '../world/collide';
+import { resolve, platformAt, platformNear, underPlatform, roomAt, clampInRoom } from '../world/collide';
 import type { Input } from './input';
 
 export type Mode = 'deck' | 'helm' | 'swim' | 'dive' | 'land' | 'air';
@@ -127,7 +127,16 @@ export class Player {
     const sens = this.zoom ? 0.0009 : 0.0024;
     this.camYaw -= input.mouseDX * sens;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.mouseDY * sens, -1.35, 1.2);
-    if (input.wheel) this.camDist = THREE.MathUtils.clamp(this.camDist + input.wheel * 1.2, 3, 30);
+    if (input.wheel) {
+      // Scroll in past the closest view to look through your own eyes; scroll out to leave it.
+      if (this.firstPerson) {
+        if (input.wheel > 0) { this.firstPerson = false; this.camDist = 3; }
+      } else if (input.wheel < 0 && this.camDist <= 3) {
+        this.firstPerson = true;
+      } else {
+        this.camDist = THREE.MathUtils.clamp(this.camDist + input.wheel * 1.2, 3, 30);
+      }
+    }
     if (input.tap('KeyF')) this.firstPerson = !this.firstPerson;
     this.zoom = input.rightHeld;
 
@@ -502,7 +511,13 @@ export class Player {
       this.camFloor += (floor - this.camFloor) * Math.min(1, dt * (floor > this.camFloor ? 8 : 3));
       pos.y = Math.max(pos.y, this.camFloor);
     }
-    cam.position.lerp(pos, Math.min(1, dt * 12));
+    // Indoors, keep the camera in the room so walls and ceiling don't block the view.
+    const room = this.mode === 'land' || this.mode === 'air' ? roomAt(this.world.x, this.world.y + 1, this.world.z) : null;
+    if (room) {
+      clampInRoom(room, target, pos);
+      cam.position.lerp(pos, Math.min(1, dt * 20));
+      clampInRoom(room, target, cam.position);
+    } else cam.position.lerp(pos, Math.min(1, dt * 12));
     if (cam.position.distanceTo(pos) > 20) cam.position.copy(pos);
     cam.rotation.order = 'YXZ';
     cam.lookAt(target);

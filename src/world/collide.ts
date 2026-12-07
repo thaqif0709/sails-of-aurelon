@@ -127,3 +127,46 @@ export function resolve(pos: { x: number; z: number }, y: number, r = 0.4, h = 1
   }
   return hit;
 }
+
+/**
+ * Rooms: the inside of a building you can walk into, as a rotated box from floor to
+ * ceiling. While you stand in one, the camera is kept inside it, so walls and the ceiling
+ * never come between you and the camera.
+ */
+export interface Room { x: number; z: number; hw: number; hd: number; rot: number; y0: number; y1: number }
+export const rooms: Room[] = [];
+export function addRoom(x: number, z: number, w: number, d: number, rot: number, y0: number, y1: number) {
+  rooms.push({ x, z, hw: w / 2, hd: d / 2, rot, y0, y1 });
+}
+/** Same local frame as the other boxes: rotation about Y by rot. */
+function toRoom(r: Room, x: number, z: number): [number, number] {
+  const dx = x - r.x, dz = z - r.z, c = Math.cos(r.rot), s = Math.sin(r.rot);
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+export function roomAt(x: number, y: number, z: number): Room | null {
+  for (const r of rooms) {
+    if (y < r.y0 - 0.5 || y > r.y1) continue;
+    const [lx, lz] = toRoom(r, x, z);
+    if (Math.abs(lx) <= r.hw && Math.abs(lz) <= r.hd) return r;
+  }
+  return null;
+}
+/**
+ * Pull a camera position toward `from` (a point inside the room) until it is inside the
+ * room, `pad` metres clear of its walls and ceiling. Returns the fraction of the way kept.
+ */
+export function clampInRoom(r: Room, from: { x: number; y: number; z: number }, pos: { x: number; y: number; z: number }, pad = 0.3): number {
+  const [ax, az] = toRoom(r, from.x, from.z), [bx, bz] = toRoom(r, pos.x, pos.z);
+  let t = 1;
+  const lim = (a: number, b: number, lo: number, hi: number) => {
+    if (b > hi && b !== a) t = Math.min(t, Math.max(0, (hi - a) / (b - a)));
+    if (b < lo && b !== a) t = Math.min(t, Math.max(0, (lo - a) / (b - a)));
+  };
+  lim(ax, bx, -r.hw + pad, r.hw - pad);
+  lim(az, bz, -r.hd + pad, r.hd - pad);
+  lim(from.y, pos.y, r.y0 + 0.4, r.y1 - pad);
+  pos.x = from.x + (pos.x - from.x) * t;
+  pos.y = from.y + (pos.y - from.y) * t;
+  pos.z = from.z + (pos.z - from.z) * t;
+  return t;
+}

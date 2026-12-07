@@ -76,7 +76,7 @@ Ships wait in Tidehaven in the first free berth along the two piers, then at anc
 | Left click | Throw the harpoon (when the pointer is locked) |
 | Mouse | Look (click the game to lock the pointer) |
 | Wheel | Camera distance |
-| F | First or third person |
+| F | First or third person. Scrolling all the way in also switches to first person; scrolling out leaves it |
 | Right mouse | Spyglass |
 | G | Wave |
 | P | Photo mode (hides the HUD) |

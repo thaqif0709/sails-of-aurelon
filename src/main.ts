@@ -649,6 +649,7 @@ addCircle(TRADER.x, TRADER.z, 0.5, TRADER.y - 1, TRADER.y + 2);
 
 // Tidehaven's keepers, one at each 'npc:' spot the buildings mark. A spot's facing is the
 // model's yaw (0 looks toward -Z), so they face their counters.
+const doorFolk: { x: number; z: number }[] = [];
 const townsfolk = town.spots.filter((sp) => sp.id.startsWith('npc:')).map((sp, k) => {
   const r = (n: number, salt: number) => (k * 7 + salt * 13 + sp.id.length) % n;
   const c = new Character({ skin: r(6, 1), hair: r(7, 2), beard: r(2, 3), coat: r(19, 4), pants: r(19, 5), sash: r(19, 6), hat: r(6, 7), hatColor: r(19, 8), style: r(7, 9), outfit: r(8, 10), accent: r(19, 11) });
@@ -1478,7 +1479,10 @@ function frame(now: number) {
 
   // World look.
   islands.update(t, dt, look, sunDir, camera.position);
-  town.update(dt, t, look.lanterns, camera.position);
+  doorFolk.length = 0;
+  if (playing) doorFolk.push(player.world);
+  for (const r of remotes.values()) doorFolk.push(r.character.root.position);
+  town.update(dt, t, look.lanterns, camera.position, doorFolk);
   const night = sunDir.y < -0.02;
   const lightDir = night ? moonDir : sunDir;
   const focus = playing ? player.world : myShip.group.position;
@@ -1864,4 +1868,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs, questEvent, openChart, myRef, audio };
+(window as unknown as { soa: unknown }).soa = { lots: HAVEN_LOTS, HUB, renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs, questEvent, openChart, myRef, audio };

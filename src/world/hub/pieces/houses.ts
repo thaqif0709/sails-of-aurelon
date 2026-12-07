@@ -15,6 +15,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { toonMaterial } from '../../../render/materials';
 import { surfaceMaterial } from '../../../render/surfaces';
 import type { HubKit, HubPiece } from '../types';
+import { buildRoom, carve, carveTris, roomHoles, type Hole, type RoomSpec } from '../interior';
 
 // ───────────────────────── shared materials ─────────────────────────
 
@@ -109,7 +110,18 @@ class Geo {
   }
   pop(): this { this.stack.pop(); return this; }
 
+  /** Boxes to cut out of everything added from now on (a room and its doorway). */
+  holes: Hole[] = [];
+
   addM(src: THREE.BufferGeometry, col: Col, m: THREE.Matrix4): this {
+    const full = new THREE.Matrix4().multiplyMatrices(this.stack[this.stack.length - 1], m);
+    if (this.holes.length) {
+      const cut = carve(src, full, this.holes);
+      if (cut) { for (const [g2, m2] of cut) this.place(g2, col, m2); return this; }
+    }
+    return this.place(src, col, full);
+  }
+  private place(src: THREE.BufferGeometry, col: Col, full: THREE.Matrix4): this {
     const geo = src.index ? src.toNonIndexed() : src;
     geo.deleteAttribute('uv');
     const pos = geo.getAttribute('position');
@@ -122,7 +134,7 @@ class Geo {
       for (let j = 0; j < 3; j++) { arr[(k + j) * 3] = c.r; arr[(k + j) * 3 + 1] = c.g; arr[(k + j) * 3 + 2] = c.b; }
     }
     geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(this.stack[this.stack.length - 1], m));
+    geo.applyMatrix4(full);
     geo.computeVertexNormals();
     this.tris += pos.count / 3;
     this.parts.push(geo);
@@ -135,6 +147,7 @@ class Geo {
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
     geo.applyMatrix4(this.stack[this.stack.length - 1]);
+    if (this.holes.length) carveTris(geo, this.holes);
     geo.computeVertexNormals();
     this.tris += pos.length / 9;
     this.parts.push(geo);
@@ -197,6 +210,22 @@ class B {
     for (const k of [this.g, this.lit, this.off, this.glow]) k.pop();
     return this;
   }
+  /** Carve a room and its doorway out of everything built after this. */
+  cut(spec: RoomSpec): RoomSpec {
+    const h = roomHoles(spec);
+    for (const k of [this.g, this.lit, this.off, this.glow]) k.holes = [...k.holes, ...h];
+    return spec;
+  }
+}
+
+/**
+ * Make a finished house enterable: drop its one big collider (the solid at index `body`)
+ * and build the room behind the door.
+ */
+function enterable(p: HubPiece, spec: RoomSpec, body = 0): HubPiece {
+  p.solids.splice(body, 1);
+  buildRoom(p, spec);
+  return p;
 }
 
 /** Triangular prism: base `span` wide across Z, h high, ridge along X, len long. */
@@ -536,6 +565,8 @@ function houseTall(): HubPiece {
   const MORTAR = '#8e4636', BR = ['#a8523c', '#9a4632', '#b65e44', '#a04c38'], BR_D = ['#7c3a2e', '#6e342a', '#844032'];
   const brick: PanelOpt['col'] = (_x, y, r, r2) => (y < 1.5 && r2 < 0.8 - y * 0.3 ? (r2 < 0.08 ? MOSS_D : pick(BR_D, r)) : r2 > 0.93 ? '#c9785a' : r2 < 0.05 ? '#7c3a2e' : pick(BR, r));
   const WF: WinOpt = { frame: WHITE, bars: 'sash', sill: STONE_L, lintel: STONE_L };
+  const room = b.cut({ x0: -W / 2 + 0.3, x1: W / 2 - 0.3, z0: zc - D / 2 + 0.3, z1: zF - 0.3, zFace: zF, floor: 0.25, ceil: h1 - 0.15,
+    door: { x: -1.05, w: 1.05, h: 2.2, col: '#2f5a4a' }, kind: 'home', wall: '#e6d6b8', seed: 11 });
 
   g.box(STONE_D, W + 0.24, 0.5, D + 0.24, 0, 0.25, zc).box(MORTAR, W, eave, D, 0, eave / 2, zc);
   sides(b, 0, zc, W, D, (s, fw, zf) => {
@@ -596,7 +627,7 @@ function houseTall(): HubPiece {
   p.circles.push({ x: 1.75, z: zF + 0.45, r: 0.34, y0: 0, y1: 0.8 });
   p.platforms.push({ x: -1.05, z: zF + 0.3, w: 1.75, d: 0.7, rot: 0, top: 0.25 });
   addSmoke(p, -1.55, eave + 4.0, zc - 0.9);
-  return p;
+  return enterable(p, room);
 }
 
 // ───────────────────────── 2. long weatherboard house ─────────────────────────
@@ -609,6 +640,8 @@ function houseWide(): HubPiece {
   const board: PanelOpt['col'] = (_x, y, r, r2) => (y < 1.3 && r2 < 0.6 ? pick(GR_D, r) : r2 > 0.93 ? '#a9cbbb' : r2 < 0.05 ? '#9aa090' : pick(GR, r));
   const SHUT = '#2f5f5a';
   const WF: WinOpt = { frame: WHITE, bars: 'sash', sill: WHITE };
+  const room = b.cut({ x0: -W / 2 + 0.3, x1: W / 2 - 0.3, z0: zc - D / 2 + 0.3, z1: zF - 0.3, zFace: zF, floor: 0.3, ceil: 2.95,
+    door: { x: -1.35, w: 1.0, h: 2.05, col: '#9a3a34' }, kind: 'home', wall: '#efe6cf', seed: 21 });
 
   g.box(STONE_D, W + 0.2, pl, D + 0.2, 0, pl / 2, zc).box('#5f8f84', W, eave, D, 0, eave / 2, zc);
   sides(b, 0, zc, W, D, (s, fw, zf) => {
@@ -670,7 +703,7 @@ function houseWide(): HubPiece {
   p.platforms.push({ x: px, z: zF + pd + 0.22, w: 1.5, d: 0.45, rot: 0, top: 0.15 });
   p.spots.push({ id: 'seat:1', x: px + 1.15, y: 0.82, z: zF + 0.45, facing: Math.PI });
   addSmoke(p, -2.3, eave + 4.1, zc);
-  return p;
+  return enterable(p, room);
 }
 
 // ───────────────────────── 3. fieldstone fisherman's cottage ─────────────────────────
@@ -682,6 +715,8 @@ function houseStone(): HubPiece {
   const MORTAR = '#cdc4ac', ST = ['#8c8a80', '#9a9484', '#7c7a74', '#a69c88', '#8a8070', '#96907c'];
   const stone: PanelOpt['col'] = (_x, y, r, r2) => (y < 0.9 && r2 < 0.45 ? (r2 < 0.2 ? MOSS : MOSS_D) : y < 0.9 ? dk(pick(ST, r), 0.85) : r2 > 0.9 ? '#b8ac94' : pick(ST, r));
   const field: PanelOpt = { rh: 0.48, cw: 0.72, jit: 0.8, rjit: 0.5, gap: 0.09, col: stone };
+  const room = b.cut({ x0: cx - W / 2 + 0.35, x1: cx + W / 2 - 0.35, z0: zc - D / 2 + 0.35, z1: zF - 0.35, zFace: zF + 0.02, floor: 0.14, ceil: wall - 0.12,
+    door: { x: cx + 0.45, w: 1.0, h: 1.8, col: '#9a3a30' }, kind: 'home', wall: '#d8ccb0', floorCol: '#8a7a68', seed: 31 });
 
   g.box(MORTAR, W, wall, D, cx, wall / 2, zc);
   sides(b, cx, zc, W, D, (s, fw, zf) => {
@@ -751,7 +786,7 @@ function houseStone(): HubPiece {
   for (const x of [-3.0, -1.2]) p.circles.push({ x, z: nz, r: 0.1, y0: 0, y1: 1.9 });
   p.circles.push({ x: 0.95, z: zF + 1.5, r: 0.25, y0: 0, y1: 0.5 });
   addSmoke(p, sx0 + 0.15, 6.9, zc);
-  return p;
+  return enterable(p, room);
 }
 
 // ───────────────────────── 4. jettied corner house with a turret ─────────────────────────
@@ -767,6 +802,9 @@ function houseCorner(): HubPiece {
   const WF: WinOpt = { frame: TIMBER_D, bars: 'grid', sill: TIMBER };
   // bays with windows on each side of the upper floors (0 = local left, 2 = local right); the turret hides one front and one east bay
   const bays = [[0, 1], [1, 2], [0, 2], [1]];
+  // The ground floor's room stops short of the turret on the front-right corner.
+  const room = b.cut({ x0: x0 + 0.3, x1: 1.0, z0: z0 + 0.3, z1: z0 + floors[0].w - 0.3, zFace: z0 + floors[0].w, floor: 0.2, ceil: 2.85,
+    door: { x: -2.45, w: 1.05, h: 2.1, col: '#2f5f6a' }, kind: 'home', wall: '#ecd8c8', seed: 41 });
 
   floors.forEach((f, i) => {
     const cx = x0 + f.w / 2, cz = z0 + f.w / 2, h = f.y1 - f.y0, ym = (f.y0 + f.y1) / 2;
@@ -857,7 +895,9 @@ function houseCorner(): HubPiece {
   p.circles.push({ x: tx, z: tz, r: tr + 0.1, y0: 0, y1: 12.6 }, { x: -3.3, z: zf0 + 0.5, r: 0.34, y0: 0, y1: 0.8 });
   p.platforms.push({ x: -2.45, z: zf0 + 0.3, w: 1.75, d: 0.7, rot: 0, top: 0.2 });
   addSmoke(p, -2.5, top.y1 + 3.9, -2.3);
-  return p;
+  // The room's own walls stand in for the ground floor's collider; close off the rest of it.
+  p.solids.push({ x: 1.65, z: -0.65, w: 1.3, d: 6.2, rot: 0, y0: 0, y1: 3.0 });
+  return enterable(p, room);
 }
 
 // ───────────────────────── 5. harbour warehouse ─────────────────────────
@@ -871,6 +911,8 @@ function warehouse(): HubPiece {
   const tar: PanelOpt['col'] = (_x, y, r, r2) => (r2 > 0.94 ? '#5a4c40' : y < 3 && r2 < 0.12 ? '#28302a' : pick(TAR, r));
   const DOOR = ['#3f7a72', '#38706a', '#478279'], CREAM = '#d8ccb0';
   const WF: WinOpt = { frame: CREAM, bars: 'cross', sill: TIMBER };
+  const room = b.cut({ x0: -W / 2 + 0.35, x1: W / 2 - 0.35, z0: zc - D / 2 + 0.35, z1: zF - 0.35, zFace: zF + 0.02, floor: 0.25, ceil: mid - 0.15,
+    door: { x: 0, w: 3.6, h: 3.9, col: '#38706a', double: true }, kind: 'store', wall: '#8a7458', floorCol: '#7a6a58', seed: 51 });
 
   g.box(BODY, W, eave, D, 0, eave / 2, zc);
   sides(b, 0, zc, W, D, (s, fw, zf) => {
@@ -970,7 +1012,7 @@ function warehouse(): HubPiece {
   p.solids.push({ x: 0, z: zF + 1.75, w: 0.85, d: 0.85, rot: 0.5, y0: 4.7, y1: 5.6 });
   p.circles.push({ x: -6.0, z: zF + 1.65, r: 0.42, y0: 0, y1: 1.0 }, { x: 6.05, z: zF + 1.2, r: 0.38, y0: 0, y1: 0.9 });
   p.platforms.push({ x: 0, z: zF + 0.65, w: 6.0, d: 1.3, rot: 0, top: 0.25 });
-  return p;
+  return enterable(p, room);
 }
 
 // ───────────────────────── 6. whitewashed cottage ─────────────────────────
@@ -983,6 +1025,8 @@ function cottage(): HubPiece {
   const white = wash(WW, WW_D, 0.75, '#e0d8c4');
   const BLUE = '#2f6fa8';
   const WF: WinOpt = { frame: BLUE, bars: 'cross', sill: STONE_L };
+  const room = b.cut({ x0: -W / 2 + 0.28, x1: W / 2 - 0.28, z0: zc - D / 2 + 0.28, z1: zF - 0.28, zFace: zF, floor: 0.12, ceil: wall - 0.1,
+    door: { x: 1.05, w: 0.95, h: 1.8, col: '#2f6fa8' }, kind: 'home', wall: '#f2eee2', seed: 61 });
 
   g.box('#e6e0d0', W, wall, D, 0, wall / 2, zc).box('#4a4a4e', W + 0.06, 0.32, D + 0.06, 0, 0.16, zc);
   sides(b, 0, zc, W, D, (s, fw, zf) => {
@@ -1036,7 +1080,7 @@ function cottage(): HubPiece {
   // Through the gap in the garden wall: waypoints for townsfolk on their way to the bench.
   p.spots.push({ id: 'way:gate-out', x: dx, y: 0, z: gz + 0.9, facing: 0 }, { id: 'way:gate-in', x: dx, y: 0, z: gz - 0.8, facing: 0 });
   addSmoke(p, -W / 2 + 0.3, wall + 3.3, zc);
-  return p;
+  return enterable(p, room);
 }
 
 // ───────────────────────── 7. seafarers' chapel ─────────────────────────
@@ -1049,6 +1093,14 @@ function chapel(): HubPiece {
   const PALE = ['#e4dcc8', '#d8d0ba', '#ece6d4', '#dcd4c0'], PALE_D = ['#b8b29c', '#c4bca6', '#a8a890'], BODY = '#d8d0ba';
   const ashlar: PanelOpt = { rh: 0.5, cw: 1.0, jit: 0.3, col: wash(PALE, PALE_D, 1.1, '#f4efe0') };
   const BLUE = '#2f6fa8', TEAL = '#2f6f78', BRONZE = '#c89a40';
+  // Inside: through the arch at the foot of the tower, a stone porch, then the nave's door.
+  const room = b.cut({ x0: -NW / 2 + 0.3, x1: NW / 2 - 0.3, z0: nzc - ND / 2 + 0.3, z1: nzc + ND / 2 - 0.3, zFace: nzc + ND / 2, floor: 0.3, ceil: nh - 0.15,
+    door: { x: 0, w: 1.3, h: 2.2, col: TEAL }, kind: 'chapel', wall: '#ece6d4', floorCol: '#a89c88', seed: 71 });
+  const PI = T / 2 - 0.35, P0 = nzc + ND / 2, P1 = tF - 0.35;
+  for (const k of [b.g, b.lit, b.off, b.glow]) k.holes.push(
+    { x0: -PI, x1: PI, y0: 0.28, y1: 3.0, z0: P0, z1: P1 },
+    { x0: -0.65, x1: 0.65, y0: 0.28, y1: 2.62, z0: P1 - 0.05, z1: tF + 0.4 },
+  );
 
   // nave
   g.box(BODY, NW, nh, ND, 0, nh / 2, nzc).box(STONE_D, NW + 0.24, 0.5, ND + 0.24, 0, 0.25, nzc);
@@ -1122,13 +1174,18 @@ function chapel(): HubPiece {
   const p = makePiece(6, 9.5, b, [bell, halo]);
   p.group.userData.tris += bg.tris;
   p.solids.push({ x: 0, z: nzc, w: NW + 0.3, d: ND + 0.3, rot: 0, y0: 0, y1: nh + nr + 0.3 });
-  p.solids.push({ x: 0, z: tz, w: T + 0.7, d: T + 0.5, rot: 0, y0: 0, y1: sy + sr });
+  // The tower is hollow at the bottom: its walls, and solid above the porch.
+  for (const sx of [-1, 1]) p.solids.push({ x: sx * (PI + 0.5), z: tz, w: 1.0, d: T + 0.5, rot: 0, y0: 0, y1: sy + sr });
+  for (const sx of [-1, 1]) p.solids.push({ x: sx * (PI + 0.65) / 2, z: tF - 0.15, w: PI - 0.65, d: 0.5, rot: 0, y0: 0, y1: sy + sr });
+  p.solids.push({ x: 0, z: tz, w: T + 0.7, d: T + 0.5, rot: 0, y0: 3.0, y1: sy + sr });
+  p.platforms.push({ x: 0, z: (P0 + tF) / 2, w: 2 * PI, d: tF - P0, rot: 0, top: 0.3 });
+  (p.rooms ??= []).push({ x: 0, z: (P0 + P1) / 2, w: 2 * PI, d: P1 - P0, rot: 0, y0: 0.3, y1: 2.9 });
   p.platforms.push({ x: 0, z: tF + 0.55, w: 2.6, d: 1.1, rot: 0, top: 0.15 }, { x: 0, z: tF + 0.35, w: 2.0, d: 0.7, rot: 0, top: 0.3 });
   p.update = (_dt, time, night) => {
     setNight(night, time);
     bell.rotation.z = 0.14 * Math.sin(time * 1.15) * (0.6 + 0.4 * Math.sin(time * 0.21));
   };
-  return p;
+  return enterable(p, room);
 }
 
 // ───────────────────────── 8. terrace of three ─────────────────────────
@@ -1137,6 +1194,11 @@ function chapel(): HubPiece {
 function houseRow(): HubPiece {
   const b = new B(8000), g = b.g;
   const zB = -3.3;
+  // The two end houses can be entered: the ochre shop (A) and the plum house (C).
+  const roomA = b.cut({ x0: -3.9 - 1.9 + 0.25, x1: -3.9 + 1.9 - 0.22, z0: zB + 0.3, z1: 2.3 - 0.3, zFace: 2.3, floor: 0.2, ceil: 2.85,
+    door: { x: -3.9 + 1.15, w: 0.9, h: 2.05, col: '#4a8a5a' }, kind: 'home', wall: '#f0e0b8', seed: 81, hearth: false });
+  const roomC = b.cut({ x0: 3.8 - 2.0 + 0.2, x1: 3.8 + 2.0 - 0.3, z0: zB + 0.3, z1: 2.4 - 0.3, zFace: 2.4, floor: 0.2, ceil: 2.85,
+    door: { x: 3.8 - 1.25, w: 0.95, h: 2.05, col: '#2f6f78' }, kind: 'home', wall: '#eadfc4', seed: 82 });
 
   // A: ochre shop, two storeys, gable to the street, pantiles
   {
@@ -1249,6 +1311,11 @@ function houseRow(): HubPiece {
   p.solids.push({ x: -5.2, z: 2.75, w: 0.6, d: 0.6, rot: 0.15, y0: 0, y1: 0.55 }, { x: -4.4, z: 2.75, w: 0.7, d: 0.5, rot: 0, y0: 0, y1: 0.55 });
   p.platforms.push({ x: -1.05, z: 3.0, w: 1.7, d: 0.7, rot: 0, top: 0.3 });
   addSmoke(p, 3.8 + 1.5, 5.6 + 4.0, -0.45 - 0.9);
+  // Their rooms bring their own walls: keep the middle house's collider, drop the ends'.
+  p.solids.splice(2, 1);
+  p.solids.splice(0, 1);
+  buildRoom(p, roomA);
+  buildRoom(p, roomC);
   return p;
 }
 
