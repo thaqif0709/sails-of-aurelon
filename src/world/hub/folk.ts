@@ -277,7 +277,15 @@ export const KEEPERS: Record<string, KeeperInfo> = {
 
 // ───────────────────────── the town's people ─────────────────────────
 
-interface Person { c: Character; crate?: THREE.Mesh; rod?: THREE.Object3D; pole?: THREE.Object3D; yaw: number; last: THREE.Vector3 }
+interface Person {
+  c: Character; crate?: THREE.Mesh; rod?: THREE.Object3D; pole?: THREE.Object3D; yaw: number; last: THREE.Vector3;
+  /** A sidestep from where the plan puts them, so no two stand in one spot (see separate). */
+  ox?: number; oz?: number;
+  /** The offset already applied to the root this frame. */
+  lastOx?: number; lastOz?: number;
+  /** Seated or otherwise rooted this frame: others go round them. */
+  rooted?: boolean;
+}
 
 export interface FolkOptions { dayMs: number; spots: TownSpot[] }
 
@@ -673,7 +681,9 @@ export class Folk {
     if (seg.poi) {
       const sit = seg.poi.kind === 'seat';
       const x = sit ? seg.poi.sx! : seg.ax + (seg.jx ?? 0), z = sit ? seg.poi.sz! : seg.az + (seg.jz ?? 0);
-      root.position.set(x, sit && seg.poi.y !== undefined ? seg.poi.y : ground(x, z), z);
+      p.rooted = sit;
+      if (sit) root.position.set(x, seg.poi.y !== undefined ? seg.poi.y : ground(x, z), z);
+      else { const qx = x + (p.ox ?? 0), qz = z + (p.oz ?? 0); root.position.set(qx, ground(qx, qz), qz); }
       p.yaw = turn(p.yaw, seg.poi.facing, dt * 4);
       root.rotation.y = p.yaw;
       // A chat is two spots side by side in the list: they take turns to talk.
@@ -682,7 +692,8 @@ export class Folk {
       if (talk === 1) this.talkers.push({ key: p, pos: root.position });
       if (p.pole) p.pole.rotation.x = t - seg.t0 < 2200 ? -1.1 : -0.25;
     } else {
-      const x = seg.ax + (seg.bx - seg.ax) * f, z = seg.az + (seg.bz - seg.az) * f;
+      const x = seg.ax + (seg.bx - seg.ax) * f + (p.ox ?? 0), z = seg.az + (seg.bz - seg.az) * f + (p.oz ?? 0);
+      p.rooted = false;
       root.position.set(x, ground(x, z), z);
       p.yaw = turn(p.yaw, yawTo(seg.bx - seg.ax, seg.bz - seg.az), dt * 8);
       root.rotation.y = p.yaw;
@@ -753,6 +764,7 @@ export class Folk {
     this.fisher.c.root.visible = fishing;
     if (fishing) {
       const x = HUB.x + HAVEN_PIERS.xs[0] - 1.1, z = HUB.z + HAVEN_PIERS.z1 - 0.15;
+      this.fisher.rooted = true;
       this.fisher.c.root.position.set(x, HAVEN_PIERS.top + 0.05, z);
       this.fisher.c.root.rotation.y = yawTo(0, 1);
       this.fisher.c.animate(dt, { speed: 0, sit: true, rod: true });
@@ -773,6 +785,7 @@ export class Folk {
       const here = night && hash(k, evening, 9) < fill;
       p.c.root.visible = here && eye.distanceTo(spot.pos) < 45;
       if (!p.c.root.visible) return;
+      p.rooted = true;
       p.c.root.position.copy(spot.pos);
       p.c.root.rotation.y = spot.facing;
       // Round a table they take turns to talk, listen, and drink.
@@ -783,7 +796,59 @@ export class Folk {
       if (talk === 1 && !drink) this.talkers.push({ key: p, pos: p.c.root.position });
     });
 
+    this.separate(dt);
     for (const gull of this.gulls) gull.update(dt, you);
+  }
+
+  private readonly crowd: Person[] = [];
+  /**
+   * Townsfolk keep a body's width apart. Plans come from the shared clock and can put two
+   * people on one spot or one path; here each person nudges away from anyone too close, by
+   * a small offset that eases back to nothing once they're clear. Seated people stay put and
+   * everyone else steps round them. Offsets never push anyone into a wall.
+   */
+  private separate(dt: number) {
+    const all = this.crowd;
+    all.length = 0;
+    for (const p of this.walkers) if (p.c.root.visible) all.push(p);
+    for (const p of this.dock) if (p.c.root.visible) all.push(p);
+    if (this.lighter.c.root.visible) all.push(this.lighter);
+    if (this.fisher.c.root.visible) all.push(this.fisher);
+    for (const q of this.patrons) if (q.p.c.root.visible) all.push(q.p);
+    const R = 0.78, k = Math.min(1, dt * 9), ease = Math.min(1, dt * 0.6);
+    for (const p of all) if (!p.rooted) { p.ox = (p.ox ?? 0) * (1 - ease); p.oz = (p.oz ?? 0) * (1 - ease); }
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i], pa = a.c.root.position;
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j], pb = b.c.root.position;
+        if (a.rooted && b.rooted) continue;
+        const dx = pa.x - pb.x, dz = pa.z - pb.z;
+        if (Math.abs(dx) > R || Math.abs(dz) > R || Math.abs(pa.y - pb.y) > 1.5) continue;
+        const d = Math.hypot(dx, dz);
+        if (d >= R) continue;
+        // Exactly on top of each other: part along a direction fixed for this pair.
+        const h = hash(i, j, 41) * Math.PI * 2;
+        const nx = d > 1e-3 ? dx / d : Math.cos(h), nz = d > 1e-3 ? dz / d : Math.sin(h);
+        const push = (R - d) * k;
+        const wa = a.rooted ? 0 : b.rooted ? 1 : 0.5, wb = 1 - wa;
+        if (wa) { a.ox = (a.ox ?? 0) + nx * push * wa; a.oz = (a.oz ?? 0) + nz * push * wa; }
+        if (wb) { b.ox = (b.ox ?? 0) - nx * push * wb; b.oz = (b.oz ?? 0) - nz * push * wb; }
+      }
+    }
+    // Move them by the change in offset, clear of walls; keep the offset to what was possible.
+    for (const p of all) {
+      if (p.rooted) continue;
+      let ox = p.ox ?? 0, oz = p.oz ?? 0;
+      const m = Math.hypot(ox, oz);
+      if (m > 1.6) { ox *= 1.6 / m; oz *= 1.6 / m; }
+      const r = p.c.root.position;
+      const bx = r.x - (p.lastOx ?? 0), bz = r.z - (p.lastOz ?? 0);
+      const q = { x: bx + ox, z: bz + oz };
+      resolve(q, r.y, 0.3);
+      p.ox = q.x - bx; p.oz = q.z - bz;
+      p.lastOx = p.ox; p.lastOz = p.oz;
+      r.set(q.x, ground(q.x, q.z), q.z);
+    }
   }
 
   /** How many strollers are out right now (for tests). */
