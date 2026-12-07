@@ -101,6 +101,18 @@ export function buildTown(): Town {
     }
   }
 
+  // Real light from the lamps: a few point lights handed to the lit lamps nearest the
+  // camera (lighting every lamp at once would be too slow), fading as they change hands.
+  const LIGHTS = 8, NEAREST = 6, LAMP_I = 34;
+  const lampLights = Array.from({ length: LIGHTS }, () => {
+    const l = new THREE.PointLight('#ffc27a', 0, 15, 1.6);
+    l.castShadow = false;
+    group.add(l);
+    return { l, lamp: -1, level: 0 };
+  });
+  const lampLevel = (k: number, night: number) => Math.min(1, Math.max(0, lamps[k].light ?? night));
+  const lampFlicker = lamps.map(() => Math.random() * 10);
+
   group.add(buildPaving(Y));
   group.add(buildPiers());
 
@@ -111,6 +123,30 @@ export function buildTown(): Town {
     update(dt, time, night, cam) {
       for (const p of pieces) p.update?.(dt, time, night);
       if (!cam) return;
+      // Which lit lamps are nearest the camera?
+      const want: number[] = [];
+      if (Math.hypot(cam.x - HUB.x, cam.z - HUB.z) < HUB.r * 1.6) {
+        lamps.map((l, k) => ({ k, d: l.group.position.distanceToSquared(cam), on: lampLevel(k, night) > 0.05 }))
+          .filter((o) => o.on).sort((a, b) => a.d - b.d).slice(0, NEAREST).forEach((o) => want.push(o.k));
+      }
+      for (const L of lampLights) {
+        const keep = L.lamp >= 0 && want.includes(L.lamp);
+        const target = keep ? lampLevel(L.lamp, night) : 0;
+        L.level += (target - L.level) * Math.min(1, dt * 3);
+        if (!keep && L.level < 0.02) { L.lamp = -1; L.level = 0; }
+      }
+      for (const k of want) {
+        if (lampLights.some((L) => L.lamp === k)) continue;
+        const free = lampLights.find((L) => L.lamp < 0);
+        if (!free) break;
+        free.lamp = k; free.level = 0;
+        free.l.position.copy(lamps[k].group.position).y += 3.5;
+      }
+      for (const L of lampLights) {
+        const f = L.lamp >= 0 ? 1 + 0.05 * Math.sin(time * 7.1 + lampFlicker[L.lamp]) : 1;
+        L.l.intensity = L.level * LAMP_I * f;
+        L.l.visible = true; // stay in the scene so the shaders never recompile
+      }
       for (const r of roofs) {
         const dx = cam.x - r.x, dz = cam.z - r.z;
         const lx = dx * r.c - dz * r.s, lz = dx * r.s + dz * r.c;

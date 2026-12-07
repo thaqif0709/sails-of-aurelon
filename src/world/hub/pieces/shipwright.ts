@@ -6,6 +6,7 @@
  * Local space: origin at the centre of the 22 x 18 m footprint, front (+Z) faces the water.
  */
 import * as THREE from 'three';
+import { glowMaterial, glowSprite } from '../glow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../../render/materials';
 import { DECK_Y, QUARTER_Y, QUARTER_Z, HALF_LEN, halfWidth, deckHeight } from '../../../entities/ship';
@@ -140,7 +141,7 @@ function build(): HubPiece {
   const st = new Bag();      // every static, opaque, single-sided thing
   const ds = new Bag();      // thin shells seen from both sides: hull planking, canvas
   const glow = new Bag(false); // lantern glass and lit windows
-  const halo = new Bag(false); // soft night-time bloom round each lantern
+  const haloAt: number[][] = []; // soft night-time glow round each lantern
   const solids: HubPiece['solids'] = [];
   const circles: HubPiece['circles'] = [];
   const platforms: HubPiece['platforms'] = [];
@@ -469,7 +470,7 @@ function build(): HubPiece {
     st.cyl(0.02, 0.17, 0.14, 4, IRON, x, y + 0.21, z, 0, Math.PI / 4);
     st.box(0.26, 0.05, 0.26, IRON, x, y - 0.16, z);
     glow.box(0.2, 0.27, 0.2, '', x, y, z);
-    halo.add(new THREE.IcosahedronGeometry(0.55, 0), '', new THREE.Matrix4().makeTranslation(x, y, z));
+    haloAt.push([x, y, z]);
   };
   const lanternPost = (x: number, z: number, ax: number, az: number) => {
     const h = 3.2;
@@ -699,12 +700,13 @@ function build(): HubPiece {
   const matStatic = toonMaterial({ vertexColors: true });
   const matShell = toonMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const matGlow = new THREE.MeshBasicMaterial({ color: GLOW });
-  const matHalo = new THREE.MeshBasicMaterial({ color: '#ffb766', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const matHalo = glowMaterial('#ffb766');
   const matFlame = new THREE.MeshBasicMaterial({ color: '#ff9a3a' });
   const matFlameCore = new THREE.MeshBasicMaterial({ color: '#ffe08a' });
   const matSmoke = new THREE.MeshBasicMaterial({ color: '#4a4642', transparent: true, opacity: 0.5, depthWrite: false });
   group.add(st.mesh(matStatic), ds.mesh(matShell), glow.mesh(matGlow));
-  const haloMesh = halo.mesh(matHalo);
+  const haloMesh = new THREE.Group();
+  for (const [x, y, z] of haloAt) { const s = glowSprite(matHalo, 2.2); s.position.set(x, y, z); haloMesh.add(s); }
   haloMesh.visible = false;
   group.add(haloMesh);
 
@@ -786,7 +788,7 @@ function build(): HubPiece {
     update(_dt, time, night) {
       const flick = 0.85 + 0.1 * Math.sin(time * 9.1) + 0.05 * Math.sin(time * 23.7);
       matGlow.color.copy(glowDay).lerp(glowNight, night).multiplyScalar(0.94 + 0.06 * Math.sin(time * 6.3));
-      matHalo.opacity = 0.34 * night * flick;
+      matHalo.opacity = 0.7 * night * flick;
       haloMesh.visible = night > 0.02;
       fireLight.intensity = (0.4 + 2.2 * night) * flick * 6;
       for (let i = 0; i < flames.length; i++) {

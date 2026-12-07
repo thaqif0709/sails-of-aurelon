@@ -5,6 +5,7 @@
  * solids merged into one mesh per shared material.
  */
 import * as THREE from 'three';
+import { glowMaterial, glowSprite, lightPool } from '../glow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../../render/materials';
 import type { HubKit, HubPiece } from '../types';
@@ -20,7 +21,7 @@ const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
 /** Window panes: dusky glass by day, lamplit at night. */
 const WIN = new THREE.MeshBasicMaterial({ color: '#40566a' });
 /** Soft additive halo around lamps, only visible at night. */
-const HALO = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+const HALO = glowMaterial('#ffd27a');
 
 const WIN_DAY = new THREE.Color('#40566a'), WIN_NIGHT = new THREE.Color('#ffcf7a');
 
@@ -28,7 +29,7 @@ function setNight(night: number, time: number): void {
   const n = Math.min(1, Math.max(0, night));
   GLOW.color.setScalar(0.8 + 0.2 * n + n * 0.04 * Math.sin(time * 7.3));
   WIN.color.copy(WIN_DAY).lerp(WIN_NIGHT, n);
-  HALO.opacity = n * (0.2 + 0.03 * Math.sin(time * 5.1));
+  HALO.opacity = n * (0.5 + 0.06 * Math.sin(time * 5.1));
 }
 
 // ───────────────────────── palette ─────────────────────────
@@ -297,9 +298,8 @@ function fountain(): HubPiece {
 
   const drops = instances(DROP_GEO, 4 * 7 + 4, '#bfeaf6');
   const rings = instances(RING_GEO, 10, FOAM);
-  const halo = new THREE.Mesh(PUFF_GEO, HALO);
+  const halo = glowSprite(HALO, 2.6);
   halo.position.set(sxp, syp, 0);
-  halo.scale.setScalar(0.95);
   for (const m of [g.mesh(MAT), glow.mesh(GLOW), drops, rings, halo]) if (m) p.group.add(m);
 
   p.circles.push({ x: 0, z: 0, r: 1.15, y0: 0, y1: 5.7 });
@@ -679,9 +679,8 @@ function stallTea(): HubPiece {
   for (let i = 0; i < 3; i++) g.limb(WOOD_D, 1.5, 0.48, -1.3, 1.5 + Math.sin(i * 2.1) * 0.2, 0, -1.3 + Math.cos(i * 2.1) * 0.2, 0.03);
 
   const steam = instances(PUFF_GEO, 8, '#f4f4f0');
-  const halo = new THREE.Mesh(PUFF_GEO, HALO);
+  const halo = glowSprite(HALO, 1.5);
   halo.position.set(0.85, 2.36, 0.75);
-  halo.scale.setScalar(0.5);
   for (const m of [g.mesh(MAT), glow.mesh(GLOW), steam, halo]) if (m) p.group.add(m);
   p.solids.push({ x: 0, z: 0.3, w: 3.3, d: 1.5, rot: 0, y0: 0, y1: 1.15 });
   p.circles.push({ x: 0, z: -0.1, r: 0.1, y0: 0, y1: 4.9 }, { x: 1.5, z: -1.3, r: 0.25, y0: 0, y1: 0.55 });
@@ -721,10 +720,16 @@ function lamppost(): HubPiece {
 
   // Each lamp has its own glow, so the lamplighter can light them one at a time.
   const glowMat = GLOW.clone(), haloMat = HALO.clone();
-  const halo = new THREE.Mesh(PUFF_GEO, haloMat);
+  // A soft glow round the lantern, a wider faint one, and a pool of light on the cobbles.
+  const halo = glowSprite(haloMat, 2.8);
   halo.position.set(0, 3.7, 0);
-  halo.scale.setScalar(0.85);
-  const p = makePiece(1.2, 1.2, [g.mesh(MAT), glow.mesh(glowMat), halo]);
+  const haze = glowSprite(haloMat, 6.5);
+  haze.position.set(0, 3.6, 0);
+  haze.material = haloMat.clone();
+  const hazeMat = haze.material as THREE.SpriteMaterial;
+  const pool = lightPool('#ffc070', 7);
+  pool.mesh.position.set(0, 0.04, 0);
+  const p = makePiece(1.2, 1.2, [g.mesh(MAT), glow.mesh(glowMat), halo, haze, pool.mesh]);
   p.circles.push({ x: 0, z: 0, r: 0.36, y0: 0, y1: 4.4 });
   const flicker = Math.random() * 10;
   p.update = (_dt, time, night) => {
@@ -732,7 +737,10 @@ function lamppost(): HubPiece {
     // Unlit after dark, the glass goes dull; lit, it glows and flickers.
     const dull = Math.max(0, night - n) * 0.35;
     glowMat.color.setScalar(0.8 - dull + 0.2 * n + n * 0.04 * Math.sin(time * 7.3 + flicker));
-    haloMat.opacity = n * (0.2 + 0.03 * Math.sin(time * 5.1 + flicker));
+    const f = 1 + 0.06 * Math.sin(time * 5.1 + flicker) + 0.03 * Math.sin(time * 13.7 + flicker);
+    haloMat.opacity = n * 0.62 * f;
+    hazeMat.opacity = n * 0.16 * f;
+    pool.mat.opacity = n * 0.3 * f;
   };
   return p;
 }

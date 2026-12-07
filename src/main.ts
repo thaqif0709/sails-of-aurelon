@@ -548,6 +548,40 @@ const townsfolk = town.spots.filter((sp) => sp.id.startsWith('npc:')).map((sp, k
   return { c, spot: sp, info, bubble, near: false, sayT: 0 };
 });
 const bardSpot = town.spots.find((sp) => sp.id === 'npc:bard');
+// The bard's fiddle (tucked under his chin, neck out to his left hand) and bow (in his right).
+const fiddle = new THREE.Group(), bow = new THREE.Group();
+{
+  const wood = toonMaterial({ color: '#a0522d' }), dark = toonMaterial({ color: '#2a1a12' }), hair = toonMaterial({ color: '#efe6d0' });
+  const box = (g: THREE.Group, m: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o);
+  };
+  // Built along +Z from the chin rest.
+  box(fiddle, wood, 0.2, 0.07, 0.16, 0, 0, 0.08); // lower bout
+  box(fiddle, wood, 0.15, 0.07, 0.08, 0, 0, 0.19); // waist
+  box(fiddle, wood, 0.18, 0.07, 0.12, 0, 0, 0.28); // upper bout
+  box(fiddle, dark, 0.04, 0.04, 0.26, 0, 0.04, 0.42); // fingerboard and neck
+  box(fiddle, dark, 0.05, 0.06, 0.06, 0, 0.03, 0.57); // scroll
+  box(fiddle, dark, 0.02, 0.05, 0.02, 0, 0.06, 0.2); // bridge
+  // From under the chin toward where the left hand holds the neck.
+  const chin = new THREE.Vector3(-0.1, 1.44, -0.2), hand = new THREE.Vector3(-0.66, 1.5, -0.5);
+  fiddle.position.copy(chin);
+  fiddle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hand.sub(chin).normalize());
+  fiddle.rotateZ(-0.5); // tilted, the way it sits on the shoulder
+  // The bow: a long thin stick and its hair, held across the strings.
+  box(bow, dark, 0.66, 0.02, 0.02, 0.3, 0, 0);
+  box(bow, hair, 0.6, 0.01, 0.01, 0.3, -0.035, 0);
+  bow.position.set(0, -0.62, -0.02);
+}
+/** Turn the bow, in the sawing hand, so it always crosses the strings by the bridge. */
+const BOW_X = new THREE.Vector3(1, 0, 0), BRIDGE = new THREE.Vector3(0, 0.07, 0.17);
+const bowFrom = new THREE.Vector3(), bowTo = new THREE.Vector3(), bowQ = new THREE.Quaternion();
+function aimBow(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  bow.getWorldPosition(bowFrom);
+  fiddle.localToWorld(bowTo.copy(BRIDGE));
+  const dir = bowTo.sub(bowFrom).normalize().applyQuaternion(bow.parent!.getWorldQuaternion(bowQ).invert());
+  bow.quaternion.setFromUnitVectors(BOW_X, dir);
+}
 const tavernLot = HAVEN_LOTS.find((l) => l.id === 'tavern')!;
 
 // Strollers, dockhands, the fisher, the lamplighter, the tavern crowd and the rushes, all
@@ -912,12 +946,17 @@ function frame(now: number) {
     k.bubble.classList.toggle('hidden', k.sayT <= 0 || photo);
     if (d > 60) continue;
     const fiddling = spot.id === 'npc:bard' && bardOn;
+    if (spot.id === 'npc:bard') {
+      if (!fiddle.parent) { c.hold(fiddle, 'body'); c.hold(bow, 'right'); }
+      fiddle.visible = bow.visible = fiddling;
+    }
     const toYou = Math.atan2(-(player.world.x - spot.pos.x), -(player.world.z - spot.pos.z));
     const want = d < 6 && !fiddling ? toYou : spot.facing;
     let dy = want - c.root.rotation.y;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     c.root.rotation.y += dy * Math.min(1, dt * 2.5);
     c.animate(dt, { speed: 0, fiddle: fiddling });
+    if (fiddling) aimBow(c.root);
   }
   folk.update(dt, clock, player.world, camera.position);
   if (player.mode === 'land') folk.pushOut(player.world);

@@ -229,4 +229,12 @@ export class Character {
   }
 
   setVisible(v: boolean) { this.root.visible = v; }
+
+  /**
+   * Give them something to hold: on the body (fixed to the torso, e.g. a fiddle under the
+   * chin) or in a hand (moves with that arm; the hand is at (0, -0.62, 0) of the arm).
+   */
+  hold(prop: THREE.Object3D, where: 'body' | 'left' | 'right') {
+    (where === 'body' ? this.body : where === 'left' ? this.armL : this.armR).add(prop);
+  }
 }

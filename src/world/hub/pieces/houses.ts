@@ -10,6 +10,7 @@
  * shared material. None of the houses can be entered.
  */
 import * as THREE from 'three';
+import { glowMaterial, glowSprite } from '../glow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../../render/materials';
 import type { HubKit, HubPiece } from '../types';
@@ -27,7 +28,7 @@ const WIN = new THREE.MeshBasicMaterial({ color: '#40566a' });
 /** Window panes of empty rooms: they stay dark at night. */
 const WIN_OFF = new THREE.MeshBasicMaterial({ color: '#40566a' });
 /** Soft additive halo, only visible at night. */
-const HALO = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+const HALO = glowMaterial('#ffd27a');
 
 const WIN_DAY = new THREE.Color('#40566a'), WIN_NIGHT = new THREE.Color('#ffcf7a'), WIN_DARK = new THREE.Color('#1d2738');
 
@@ -36,7 +37,7 @@ function setNight(night: number, time: number): void {
   GLOW.color.setScalar(0.8 + 0.2 * n + n * 0.04 * Math.sin(time * 7.3));
   WIN.color.copy(WIN_DAY).lerp(WIN_NIGHT, n);
   WIN_OFF.color.copy(WIN_DAY).lerp(WIN_DARK, n);
-  HALO.opacity = n * (0.22 + 0.03 * Math.sin(time * 5.1));
+  HALO.opacity = n * (0.5 + 0.06 * Math.sin(time * 5.1));
 }
 
 // ───────────────────────── palette ─────────────────────────
@@ -1114,9 +1115,8 @@ function chapel(): HubPiece {
   bg.box(IRON, 0.1, 0.2, 0.1, 0, -0.02, 0).cyl(IRON, 0.035, 0.035, 0.5, 4, 0, -0.95, 0).ball(IRON, 0.11, 0, -1.2, 0);
   const bell = bg.mesh(MAT)!;
   bell.position.set(0, tTop + bel - 0.3, tz);
-  const halo = new THREE.Mesh(PUFF_GEO, HALO);
+  const halo = glowSprite(HALO, 3.6);
   halo.position.set(0, tTop + 1.2, tz);
-  halo.scale.setScalar(1.25);
 
   const p = makePiece(6, 9.5, b, [bell, halo]);
   p.group.userData.tris += bg.tris;
