@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { toonMaterial } from '../render/materials';
+import { surfaceMaterial } from '../render/surfaces';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt } from '../world/waves';
 import { terrainHeight } from '../world/islands';
 import type { Look } from '../world/daycycle';
@@ -35,14 +37,20 @@ export interface ShipState {
   sail: number; rudder: number;
 }
 
+/** Surface kinds for the hull's planking (see render/surfaces): 4 strakes, 5 deck planks. */
+const STRAKES = 4, DECKING = 5;
+let faceKind = STRAKES;
+let surfs: number[] = [];
 function faceColored(positions: number[], colors: number[], a: number[], b: number[], c: number[], col: THREE.Color) {
   positions.push(...a, ...b, ...c);
-  for (let k = 0; k < 3; k++) colors.push(col.r, col.g, col.b);
+  for (let k = 0; k < 3; k++) { colors.push(col.r, col.g, col.b); surfs.push(faceKind, 0, 0, 1); }
 }
 
 function buildHull(style: ShipStyle): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
+  surfs = [];
+  faceKind = STRAKES;
   const hull = new THREE.Color(HULL_COLORS[style.hull % HULL_COLORS.length]);
   const hullLight = hull.clone().multiplyScalar(1.25);
   const trim = new THREE.Color(TRIM_COLORS[style.trim % TRIM_COLORS.length]);
@@ -80,16 +88,18 @@ function buildHull(style: ShipStyle): THREE.BufferGeometry {
   faceColored(pos, col, center, S[0], S[S.length - 1], hullLight);
   // Decks. Split at the quarterdeck step so its floor meets the front wall exactly.
   const deckStations = [...stations, QUARTER_Z].sort((a, b) => a - b);
+  faceKind = DECKING;
   for (let s = 0; s < deckStations.length - 1; s++) {
     const z0 = deckStations[s], z1 = deckStations[s + 1];
     const zm = (z0 + z1) / 2;
     const y = deckHeight(zm);
     const w0 = halfWidth(z0) * 0.97, w1 = halfWidth(z1) * 0.97;
-    const c = s % 2 ? deck : deck2;
+    const c = deck;
     faceColored(pos, col, [-w0, y, z0], [w1, y, z1], [w0, y, z0], c);
     faceColored(pos, col, [-w0, y, z0], [-w1, y, z1], [w1, y, z1], c);
   }
   // Quarterdeck front wall.
+  faceKind = STRAKES;
   const wq = halfWidth(QUARTER_Z) * 0.97;
   faceColored(pos, col, [-wq, DECK_Y, QUARTER_Z], [wq, DECK_Y, QUARTER_Z], [wq, QUARTER_Y, QUARTER_Z], hullLight);
   faceColored(pos, col, [-wq, DECK_Y, QUARTER_Z], [wq, QUARTER_Y, QUARTER_Z], [-wq, QUARTER_Y, QUARTER_Z], hullLight);
@@ -97,8 +107,56 @@ function buildHull(style: ShipStyle): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('surf', new THREE.Float32BufferAttribute(surfs, 4));
   g.computeVertexNormals();
+  void deck2;
   return g;
+}
+
+/**
+ * Collects the ship's small fittings (guns, ports, rails, rigging, hatch) as coloured
+ * pieces, merged into one mesh so a ship stays a handful of draws.
+ */
+class Fittings {
+  private geos: THREE.BufferGeometry[] = [];
+  private m = new THREE.Matrix4();
+  add(geo: THREE.BufferGeometry, hex: string, matrix: THREE.Matrix4, kind = 0, grain = new THREE.Vector3(1, 0, 0)) {
+    const g = (geo.index ? geo.toNonIndexed() : geo).applyMatrix4(matrix);
+    const n = g.attributes.position.count;
+    const c = new THREE.Color(hex);
+    const col = new Float32Array(n * 3), sf = new Float32Array(n * 4);
+    const gd = grain.clone().transformDirection(matrix);
+    for (let k = 0; k < n; k++) { col.set([c.r, c.g, c.b], k * 3); sf.set([kind, gd.x, gd.y, gd.z], k * 4); }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('surf', new THREE.BufferAttribute(sf, 4));
+    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'surf'].includes(a)) g.deleteAttribute(a);
+    this.geos.push(g);
+  }
+  /** A box (w along x, h along y, d along z) placed by a parent matrix and a local offset. */
+  box(w: number, h: number, d: number, hex: string, parent: THREE.Matrix4, x = 0, y = 0, z = 0, kind = 0) {
+    this.add(new THREE.BoxGeometry(w, h, d), hex, this.m.copy(parent).multiply(new THREE.Matrix4().makeTranslation(x, y, z)), kind);
+  }
+  /** A cylinder along local x (rt at +x end) placed by a parent matrix. */
+  cylX(rt: number, rb: number, len: number, seg: number, hex: string, parent: THREE.Matrix4, x = 0, y = 0, z = 0) {
+    const g = new THREE.CylinderGeometry(rt, rb, len, seg).rotateZ(-Math.PI / 2);
+    this.add(g, hex, this.m.copy(parent).multiply(new THREE.Matrix4().makeTranslation(x, y, z)));
+  }
+  /** A wheel on an axle along local z. */
+  wheel(r: number, t: number, hex: string, parent: THREE.Matrix4, x: number, y: number, z: number) {
+    const g = new THREE.CylinderGeometry(r, r, t, 8).rotateX(Math.PI / 2);
+    this.add(g, hex, this.m.copy(parent).multiply(new THREE.Matrix4().makeTranslation(x, y, z)));
+  }
+  /** A thin beam from a to b (rope, rail, spar). */
+  beam(a: THREE.Vector3, b: THREE.Vector3, t: number, hex: string, kind = 0) {
+    const d = new THREE.Vector3().subVectors(b, a);
+    const len = d.length();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize());
+    const m = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
+    this.add(new THREE.BoxGeometry(len, t, t), hex, m, kind);
+  }
+  mesh(mat: THREE.Material): THREE.Mesh {
+    return new THREE.Mesh(mergeGeometries(this.geos)!, mat);
+  }
 }
 
 function box(w: number, h: number, d: number, color: string) {
@@ -148,8 +206,9 @@ export class Ship {
   }
 
   private build() {
-    const mat = toonMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const mat = surfaceMaterial({ side: THREE.DoubleSide }, { local: true });
     this.hull.add(new THREE.Mesh(buildHull(this.style), mat));
+    this.hull.add(this.buildFittings());
 
     // Rails along both sides.
     const railMat = toonMaterial({ color: '#6a4a30' });
@@ -226,15 +285,6 @@ export class Ship {
     pole.position.set(-1.7, QUARTER_Y + 0.75, HALF_LEN - 0.9);
     this.hull.add(pole);
 
-    // Cannons.
-    for (const side of [-1, 1]) {
-      for (const z of [-2.2, 1.2]) {
-        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.6, 6), toonMaterial({ color: '#2a2a30' }));
-        c.rotation.z = Math.PI / 2;
-        c.position.set(side * 1.85, DECK_Y + 0.45, z);
-        this.hull.add(c);
-      }
-    }
     // Barrels and a crate.
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.9, 7), toonMaterial({ color: '#8a6038' }));
     barrel.position.set(-1.6, DECK_Y + 0.45, 2.6);
@@ -246,6 +296,92 @@ export class Ship {
     crate.position.set(1.5, DECK_Y + 0.45, -4.2);
     crate.rotation.y = 0.4;
     this.hull.add(crate);
+  }
+
+  /**
+   * Guns on their carriages run out through ports in the bulwarks, a cap rail along the
+   * posts, shrouds and ratlines up to the masthead, and a grated hatch.
+   */
+  private buildFittings(): THREE.Mesh {
+    const F = new Fittings();
+    const hullHex = '#' + new THREE.Color(HULL_COLORS[this.style.hull % HULL_COLORS.length]).multiplyScalar(1.25).getHexString();
+    const trim = TRIM_COLORS[this.style.trim % TRIM_COLORS.length];
+    const iron = '#2a2a30', ironL = '#3c3c44', oak = '#8a5a34', oakD = '#5a3a22', truck = '#4a3020', rope = '#b89a68', tar = '#2e241c';
+    const WOOD = 3;
+    // ── guns: three a side, each through a port with its lid hinged open above.
+    const GUN_Y = 0.37; // barrel axis above the deck
+    for (const side of [-1, 1]) {
+      for (const z of [-3.0, -0.6, 1.8]) {
+        const wall = halfWidth(z);
+        // Local frame: x points out through the side, origin on the deck.
+        const g = new THREE.Matrix4().compose(new THREE.Vector3(side * (wall - 0.95), DECK_Y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), side > 0 ? 0 : Math.PI), new THREE.Vector3(1, 1, 1));
+        // Carriage: two stepped cheeks on a bed, axles and four trucks.
+        for (const cz of [-0.19, 0.19]) {
+          F.box(0.9, 0.24, 0.07, oak, g, -0.05, 0.26, cz, WOOD);
+          F.box(0.42, 0.12, 0.07, oak, g, -0.29, 0.43, cz, WOOD);
+          F.box(0.12, 0.05, 0.09, iron, g, 0.18, GUN_Y + 0.02, cz); // trunnion cap
+        }
+        F.box(0.86, 0.06, 0.32, oakD, g, -0.05, 0.15, 0, WOOD);
+        for (const ax of [-0.36, 0.26]) {
+          F.box(0.1, 0.09, 0.52, oakD, g, ax, 0.12, 0, WOOD);
+          for (const wz of [-0.25, 0.25]) F.wheel(0.12, 0.07, truck, g, ax, 0.12, wz);
+        }
+        // Barrel: tapered, with reinforcing rings, a muzzle swell and the cascabel.
+        F.cylX(0.105, 0.165, 1.5, 10, iron, g, 0.5, GUN_Y, 0);
+        F.cylX(0.17, 0.17, 0.07, 10, ironL, g, -0.2, GUN_Y, 0);
+        F.cylX(0.15, 0.15, 0.06, 10, ironL, g, 0.38, GUN_Y, 0);
+        F.cylX(0.135, 0.12, 0.12, 10, ironL, g, 1.2, GUN_Y, 0);
+        F.cylX(0.05, 0.05, 0.1, 6, iron, g, -0.3, GUN_Y, 0);
+        F.add(new THREE.SphereGeometry(0.075, 8, 6), iron, new THREE.Matrix4().multiplyMatrices(g, new THREE.Matrix4().makeTranslation(-0.38, GUN_Y, 0)));
+        // Breeching ropes from the cheeks to the side.
+        for (const cz of [-0.24, 0.24]) {
+          const a = new THREE.Vector3(-0.1, 0.33, cz).applyMatrix4(g), b = new THREE.Vector3(0.9, 0.42, cz * 1.6).applyMatrix4(g);
+          F.beam(a, b, 0.035, rope);
+        }
+        // The port, painted dark on the outside of the hull, and its lid hinged up.
+        const port = new THREE.Matrix4().compose(new THREE.Vector3(side * (wall + 0.012), DECK_Y + GUN_Y, z), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+        F.box(0.025, 0.36, 0.52, tar, port);
+        F.box(0.03, 0.05, 0.6, trim, port, 0, 0.2, 0);
+        F.box(0.03, 0.05, 0.6, trim, port, 0, -0.2, 0);
+        const lid = new THREE.Matrix4().compose(new THREE.Vector3(side * (wall + 0.02), DECK_Y + GUN_Y + 0.2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -side * 1.15), new THREE.Vector3(1, 1, 1));
+        F.box(0.05, 0.38, 0.54, hullHex, lid, 0, 0.19, 0, WOOD);
+        F.box(0.06, 0.06, 0.56, trim, lid, 0.005, 0.36, 0);
+      }
+    }
+    // ── cap rail along the tops of the posts (each deck level on its own).
+    for (const side of [-1, 1]) {
+      for (let z = -6.5; z < HALF_LEN - 1; z += 1) {
+        const y0 = deckHeight(z + 0.5), y1 = deckHeight(z + 1.5);
+        if (y0 !== y1) continue;
+        const a = new THREE.Vector3(side * halfWidth(z + 0.5) * 0.97, y0 + 0.92, z + 0.5);
+        const b = new THREE.Vector3(side * halfWidth(z + 1.5) * 0.97, y1 + 0.92, z + 1.5);
+        F.beam(a.clone().addScaledVector(b.clone().sub(a).normalize(), -0.08), b.clone().addScaledVector(b.clone().sub(a).normalize(), 0.08), 0.13, oakD, WOOD);
+      }
+    }
+    // ── shrouds from the chainplates to the masthead, with ratlines to climb.
+    const MAST_Z = -1.2, HEAD_Y = DECK_Y + 11.3;
+    for (const side of [-1, 1]) {
+      const feet = [-2.1, -1.2, -0.3].map((z) => new THREE.Vector3(side * (halfWidth(z) + 0.08), DECK_Y + 0.6, z));
+      const head = new THREE.Vector3(side * 0.28, HEAD_Y, MAST_Z);
+      for (const f of feet) {
+        F.beam(f, head, 0.05, tar);
+        F.add(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 8).rotateZ(Math.PI / 2), oakD, new THREE.Matrix4().makeTranslation(f.x, f.y, f.z)); // deadeye
+        F.beam(f.clone().setY(DECK_Y - 0.1), f, 0.05, iron); // chainplate
+      }
+      for (let t = 0.07; t < 0.75; t += 0.06) {
+        const a = feet[0].clone().lerp(head, t), b = feet[2].clone().lerp(head, t);
+        F.beam(a, b, 0.025, rope);
+      }
+    }
+    // ── a grated hatch abaft the mast.
+    const hatch = new THREE.Matrix4().makeTranslation(0, DECK_Y, 1.0);
+    F.box(1.3, 0.18, 1.1, oakD, hatch, 0, 0.09, 0, WOOD);
+    F.box(1.1, 0.19, 0.9, '#2a1c12', hatch);
+    for (let k = -2; k <= 2; k++) {
+      F.box(0.05, 0.2, 0.9, oak, hatch, k * 0.2, 0.1, 0);
+      F.box(1.1, 0.2, 0.05, oak, hatch, 0, 0.1, k * 0.17);
+    }
+    return F.mesh(surfaceMaterial({}, { local: true }));
   }
 
   /** Owner-side sailing physics. */
