@@ -255,7 +255,7 @@ export class Ship {
     const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
     const c = fx * wind.dir.x + fz * wind.dir.y;
     const eff = THREE.MathUtils.clamp(0.62 + 0.5 * c - 0.38 * c * c, 0.06, 1) * 1.25;
-    let target = s.sail * eff * 15 * wind.strength;
+    let target = s.sail * eff * 15 * wind.strength * this.speedMul;
     if (s.sail < 0.05 && this.rowing !== 0) target = this.rowing * 2.2;
     s.speed += (target - s.speed) * Math.min(1, dt * (target > s.speed ? 0.22 : 0.4));
     const turn = s.rudder * (0.12 + Math.min(Math.abs(s.speed), 12) * 0.03);
@@ -268,6 +268,8 @@ export class Ship {
     const bowH = terrainHeight(nx + fx * probeAhead, nz + fz * probeAhead);
     const midH = terrainHeight(nx, nz);
     if (bowH > -1.3 || midH > -1.1) {
+      // A fresh knock (not one still bouncing off the same rock) scrapes the hull.
+      if (this.grounded < 0.2 && Math.abs(s.speed) > 1.5) this.onScrape?.(Math.abs(s.speed));
       s.speed *= -0.25;
       this.grounded = 1;
     } else {
@@ -277,6 +279,10 @@ export class Ship {
     this.grounded = Math.max(0, this.grounded - dt * 2);
   }
   rowing = 0;
+  /** Rigging upgrades and hull damage scale the top speed. */
+  speedMul = 1;
+  /** Called when the ship hits ground at speed (owner side). */
+  onScrape?: (speed: number) => void;
 
   /** Pose the ship on the waves. Runs for every ship, local or remote. */
   float(time: number, dt: number, look: Look, wind: { dir: THREE.Vector2; strength: number }) {

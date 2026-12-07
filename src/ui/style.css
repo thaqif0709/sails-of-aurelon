@@ -183,6 +183,10 @@ button.primary:hover { background: #c87526; }
 #vitals .vbar { height: 8px; margin-top: 5px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.35); }
 #vitals .vbar div { height: 100%; width: 100%; transition: width .15s; }
 #health-bar { background: #e0503e; }
+#hull-bar { background: repeating-linear-gradient(90deg, #b88a52 0 14px, #8a6438 14px 16px); }
+#vitals .hull.hidden { display: none; }
+#buffs { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+#buffs span { padding: 2px 7px; border-radius: 4px; font-family: 'Silkscreen', monospace; font-size: 11px; background: rgba(200, 140, 50, 0.55); color: #fff6e0; }
 #air-bar { background: repeating-linear-gradient(90deg, #8fe3ff 0 10px, #5fc0ea 10px 12px); }
 #vitals .air.low div { background: #ff9a4a; animation: tip-pulse .4s infinite alternate; }
 #depth { text-align: center; font-family: 'Silkscreen', monospace; font-size: 12px; text-shadow: 2px 2px 0 rgba(0,0,0,.6); }
@@ -193,17 +197,23 @@ button.primary:hover { background: #c87526; }
 #hud.aim #crosshair { display: block; width: 6px; height: 6px; transform: translate(-3px, -3px); background: none; border: 1px solid rgba(255,255,255,.8); }
 #hud.aim.loading #crosshair { opacity: .3; }
 
+#board { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,8,20,.45); }
+#board .panel { width: 620px; max-width: 94vw; max-height: 90vh; overflow-y: auto; padding: 22px 26px; }
 #trade { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,8,20,.45); }
 #trade .panel { width: 760px; max-width: 94vw; max-height: 90vh; overflow-y: auto; padding: 22px 26px; }
 #trade .cols { display: grid; grid-template-columns: 1fr 1.1fr; gap: 24px; }
+#trade .cols > .hidden { display: none; }
+#trade .cols:has(> .hidden) { grid-template-columns: 1fr; }
+#board-list p { margin: 0 0 12px; line-height: 1.45; }
+#board-list b { display: block; }
 .ledger { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 12px; }
 .ledger td { padding: 3px 4px; border-bottom: 1px dashed var(--parchment-dark); }
 .ledger td.n, .ledger td.v { text-align: right; font-family: 'Silkscreen', monospace; font-size: 11px; white-space: nowrap; }
 .ledger .empty { opacity: .6; font-style: italic; }
 .upgrade { border: 2px solid var(--parchment-dark); padding: 8px 10px; margin-bottom: 8px; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; }
-.upgrade b { font-size: 15px; }
-.upgrade .lvl { font-size: 12px; color: var(--brass-dark); }
-.upgrade button { grid-row: span 2; font-size: 13px; padding: 5px 9px; }
+.upgrade b { font-size: 15px; grid-column: 1; grid-row: 1; }
+.upgrade .lvl { font-size: 12px; color: var(--brass-dark); grid-column: 1; grid-row: 2; }
+.upgrade button { grid-column: 2; grid-row: 1 / span 2; width: 118px; box-sizing: border-box; font-size: 13px; padding: 5px 9px; }
 .upgrade button:disabled { opacity: .45; cursor: default; }
 .trade-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 16px; }
 #bestiary, #satchel-list { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }

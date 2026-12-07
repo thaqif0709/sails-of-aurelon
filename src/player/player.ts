@@ -51,6 +51,8 @@ export class Player {
   maxDepth = 12;
   depth = 0;
   swimBoost = 1;
+  /** Food buffs speed up healing. */
+  regenMul = 1;
   down = false;
   hurtFlash = 0;
   splash = 0;
@@ -380,7 +382,7 @@ export class Player {
       this.depth = 0;
     }
     this.sinceHurt += dt;
-    if (this.sinceHurt > 4 && !under) this.health = Math.min(100, this.health + dt * 6);
+    if (this.sinceHurt > 4 && !under) this.health = Math.min(100, this.health + dt * 6 * this.regenMul);
     this.splash = Math.max(0, this.splash - dt);
     this.surfaced = Math.max(0, this.surfaced - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2);

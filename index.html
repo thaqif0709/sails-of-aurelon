@@ -16,6 +16,7 @@
         <div id="phase"></div>
         <div id="wind"></div>
         <div id="safe" title="Nobody can be hurt here"></div>
+        <div id="buffs"></div>
       </div>
       <div id="top-right">
         <div id="sea"></div>
@@ -24,6 +25,7 @@
       </div>
       <div id="feed"></div>
       <div id="vitals">
+        <div id="hull-bar-wrap" class="vbar hull" title="Hull"><div id="hull-bar"></div></div>
         <div id="depth"></div>
         <div class="vbar health"><div id="health-bar"></div></div>
         <div class="vbar air"><div id="air-bar"></div></div>
@@ -91,20 +93,36 @@
 
     <div id="trade" class="hidden">
       <div class="panel">
-        <h2>Marrow's Salvage &amp; Sundries</h2>
-        <div class="kicker">"Fish, shells, teeth, treasure. I buy it all."</div>
+        <h2 id="trade-title">Marrow's Salvage &amp; Sundries</h2>
+        <div class="kicker" id="trade-kicker"></div>
         <div class="cols">
-          <div>
+          <div id="sell-col">
             <h3>Sell</h3>
             <table id="sell-list" class="ledger"></table>
             <button id="sell-all" class="primary">Sell everything</button>
           </div>
-          <div>
-            <h3>Gear</h3>
+          <div id="buy-col">
+            <h3 id="buy-head">Gear</h3>
             <div id="upgrade-list"></div>
           </div>
         </div>
         <div class="trade-foot"><span>Your purse: <b id="trade-gold">0</b> gold</span><button id="trade-close">Back to the sea</button></div>
+      </div>
+    </div>
+
+    <div id="board" class="hidden">
+      <div class="panel">
+        <h2>Notices &amp; Rumours</h2>
+        <div class="kicker">Pinned three deep, salt-stained, some still damp.</div>
+        <div id="board-list">
+          <p><b>WANTED: Fangfin teeth</b>The curio dealer pays well. Fangfins circle the old wrecks; watch for red eyes before they lunge. Hunt them together and everyone who lands a strike gets a share.</p>
+          <p><b>Shipwright's notice</b>Scraped your hull on a reef? A holed ship sails slow. Bring her to the yard on the east shore for mending. Oak planking and better rigging for sale.</p>
+          <p><b>Eat before you dive</b>A skewer from the Harbour Grill keeps you healing; a bowl of chowder stretches your breath. The tea cart swears its gull tea brings luck at market.</p>
+          <p><b>Rumour, unsigned</b>Fishers off the deep trench say they heard a bell ringing under the water, with no ship above it.</p>
+          <p><b>Rumour, in a shaky hand</b>Something with a mane of drowned rope was seen dragging a whole mast down past the reef. Nobody went to look closer.</p>
+          <p><b>Harbour law</b>Tidehaven is a safe harbour. No sailor may harm another here, and the sharks know better than to come in.</p>
+        </div>
+        <div class="trade-foot"><span></span><button id="board-close">Back to the town</button></div>
       </div>
     </div>
 
