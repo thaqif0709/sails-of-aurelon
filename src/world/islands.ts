@@ -7,7 +7,7 @@ import * as F from './flora';
 import { addCircle, addBoxSolid, addPlatform } from './collide';
 
 export * from '../shared/terrain';
-import { ISLANDS, SEABED, VILLAGE, HUB, terrainHeight, islandGrid, type Island } from '../shared/terrain';
+import { ISLANDS, SEABED, VILLAGE, terrainHeight, islandGrid, havenSurface, type Island } from '../shared/terrain';
 
 for (const i of ISLANDS) calmZones.push({ x: i.x, z: i.z, r: i.r });
 
@@ -23,12 +23,37 @@ const PAL = {
   rock2: C('#94897a'),
   cliff: C('#5e574f'),
   ruinGrass: C('#9ab46a'),
+  dryGrass: C('#a9b565'),
+  meadow: C('#6aa84c'),
+  earth: C('#9a7d55'),
+  path: C('#8b7a5c'),
+  mortar: C('#6a6252'),
+  mossy: C('#5a7f3e'),
+  shingle: C('#a59a86'),
 };
+
+/** Tidehaven's ground: sand on the beaches, rock on the cliffs and stacks, grass and bare earth between. */
+function havenColor(i: Island, h: number, slope: number, x: number, z: number): THREE.Color {
+  const n = fbm(x * 0.08, z * 0.08, i.seed + 9, 2);
+  const s = havenSurface(x, z);
+  if (slope > 0.36 || (s.rock > 0.55 && slope > 0.1) || (s.rock > 0.85 && h > 4.2 && n > 0.4)) return (n > 0.5 ? PAL.rock2 : PAL.rock).clone().lerp(PAL.cliff, slope > 0.5 ? 0.5 : 0);
+  if (h < 1.45) return s.rock > 0.6 ? PAL.shingle.clone().lerp(PAL.sand, n) : PAL.sand.clone();
+  // Under the paving: packed earth in the joints, going green toward the edges.
+  if (s.paved > 0.6) return PAL.mortar.clone().lerp(PAL.mossy, Math.max(0, Math.min(1, 1.15 - s.paved / 3.2 + (n - 0.5) * 0.6)) * 0.8);
+  if (h < 2.1) return PAL.sand.clone().lerp(PAL.dryGrass, (h - 1.45) / 0.65);
+  const m = fbm(x * 0.035 + 7, z * 0.035, i.seed + 31, 3);
+  // Trodden earth round the houses and bare patches on the slopes; meadow on the hill.
+  if (s.town > 0.25 && s.paved > -1.6 && m > 0.5) return PAL.path.clone().lerp(PAL.grass, 0.3 + n * 0.3);
+  if (m > 0.7 || (slope > 0.24 && n > 0.5)) return PAL.earth.clone().lerp(PAL.grass, 0.25 + n * 0.3);
+  const g = h > 5.2 ? (n > 0.5 ? PAL.meadow : PAL.darkGrass) : n > 0.58 ? PAL.grass2 : n < 0.34 ? PAL.darkGrass : PAL.grass;
+  return g.clone().lerp(PAL.dryGrass, h < 2.6 ? 0.45 : m < 0.36 ? 0.3 : 0);
+}
 
 function terrainColor(i: Island, h: number, slope: number, x: number, z: number): THREE.Color {
   const n = fbm(x * 0.08, z * 0.08, i.seed + 9, 2);
   if (h < -3) return PAL.deepSand.clone().lerp(PAL.wetSand, Math.max(0, (h + 10) / 7));
   if (h < 0.3) return PAL.wetSand.clone().lerp(PAL.sand, (h + 3) / 3.3);
+  if (i.kind === 'haven') return havenColor(i, h, slope, x, z);
   if (h < 1.6 && i.kind !== 'rocky') return PAL.sand;
   if (i.kind === 'rocky' || slope > 0.62) return (n > 0.5 ? PAL.rock2 : PAL.rock).clone().lerp(PAL.cliff, slope > 0.8 ? 0.5 : 0);
   if (h > i.h * 0.82 && i.kind !== 'ruins') return PAL.rock2;
@@ -513,10 +538,8 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
   const v = new THREE.Vector3();
   const sc = new THREE.Vector3();
   const pick = <T,>(a: T[]) => a[Math.floor(rand() * a.length)];
-  const village = (x: number, z: number) =>
-    (isl.kind === 'outpost' && Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 24) ||
-    // Tidehaven's plateau is the town (it plants its own trees), and its harbour piers run south.
-    (isl.kind === 'haven' && (Math.hypot(x - isl.x, z - isl.z) < HUB.plateau + 3 || (z > isl.z && Math.abs(x - isl.x) < 50)));
+  const haven = isl.kind === 'haven';
+  const village = (x: number, z: number) => isl.kind === 'outpost' && Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 24;
   const place = (key: string, x: number, y: number, z: number, s: number, c?: THREE.Color, sy = s) => {
     if (key.startsWith('palm') || key.startsWith('tree')) addCircle(x, z, 0.45 * s, y - 1, y + 9 * s);
     else if (key === 'rock' || key === 'mossRock') addCircle(x, z, 1.35 * s, y - 1, y + 0.4 + 1.2 * s);
@@ -532,18 +555,33 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
     const slope = Math.abs(terrainHeight(x + 1.5, z) - h) + Math.abs(terrainHeight(x, z + 1.5) - h);
     return { x, z, h, slope };
   };
-  const area = isl.r * isl.r;
+  // Tidehaven sprawls past its nominal radius: the hill to the north, the headland, the spit.
+  const reach = haven ? 1.25 : 1;
+  const area = isl.r * isl.r * reach * reach;
   const rocky = isl.kind === 'rocky';
-  const grassy = (h: number) => h > 1.7 && (isl.kind === 'ruins' || h < isl.h * 0.82);
+  const grassy = (h: number) => h > 1.7 && (isl.kind === 'ruins' || haven || h < isl.h * 0.82);
 
   // Big things: trees, palms, bushes, rocks.
-  const big = Math.floor(area * 0.035);
+  const big = Math.floor(area * (haven ? 0.06 : 0.035));
   for (let t = 0; t < big; t++) {
-    const { x, z, h, slope } = sample(1.05);
+    const { x, z, h, slope } = sample(1.05 * reach);
     if (h < 1.4 || slope > 1.6 || village(x, z)) continue;
     const roll = rand();
     const s = 0.8 + rand() * 0.5;
     const y = h - 0.2;
+    if (haven) {
+      // Trees on the hill and behind the houses, palms down by the sand, rocks on the
+      // headlands; nothing on the paving, against a wall or in a doorway.
+      const g = havenSurface(x, z);
+      if (g.clear < 3.2 || (g.town > 0.6 && rand() < 0.45)) continue;
+      if (g.rock > 0.5 && roll < 0.45) place(rand() < 0.55 ? 'mossRock' : 'rock', x, y, z, s * (0.7 + g.rock * 0.5), pick(ROCK_TINTS));
+      else if (roll < 0.4) {
+        if (h < 2.7 && g.rock < 0.6) place(rand() < 0.5 ? 'palm' : 'palm2', x, y, z, s);
+        else if (h > 2.4) place(rand() < 0.5 ? 'tree' : 'tree2', x, y, z, s * (h > 5 ? 1.15 : 1.0));
+      } else if (roll < 0.66) place(pick(['bush', 'bush2', 'bush', 'berry']), x, y, z, s * 0.85, pick(BUSH_TINTS));
+      else if (roll < 0.72) place(rand() < 0.6 ? 'mossRock' : 'rock', x, y, z, s * 0.7, pick(ROCK_TINTS));
+      continue;
+    }
     if (rocky) {
       if (roll < 0.25) place(rand() < 0.5 ? 'mossRock' : 'rock', x, y, z, s, pick(ROCK_TINTS));
       else if (roll < 0.35) place('bush', x, y, z, s * 0.8, pick(BUSH_TINTS));
@@ -561,8 +599,9 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
   // Ground cover: grass everywhere it is green, ferns in clumps, flowers in patches.
   const cover = Math.floor(area * (rocky ? 0.12 : 0.55));
   for (let t = 0; t < cover; t++) {
-    const { x, z, h, slope } = sample(1.0);
-    if (slope > 2.2 || village(x, z) && (isl.kind === 'haven' || rand() < 0.7)) continue;
+    const { x, z, h, slope } = sample(reach);
+    if (slope > 2.2 || village(x, z) && rand() < 0.7) continue;
+    if (haven && havenSurface(x, z).clear < 0.7) continue;
     if (!grassy(h) && !(rocky && h > 1.5 && slope < 1.2)) continue;
     const n = fbm(x * 0.05, z * 0.05, isl.seed + 3, 2);
     const y = h - 0.05;
@@ -579,8 +618,9 @@ function scatterFlora(isl: Island, put: (key: string, m: THREE.Matrix4, c?: THRE
   // Beach: pebbles, shells, starfish and the odd log.
   const beach = Math.floor(area * 0.04);
   for (let t = 0; t < beach; t++) {
-    const { x, z, h, slope } = sample(1.25);
+    const { x, z, h, slope } = sample(1.25 * (haven ? 1.1 : 1));
     if (h < 0.15 || h > 1.6 || slope > 1.2) continue;
+    if (haven && havenSurface(x, z).clear < 1.5) continue;
     const roll = rand();
     if (roll < 0.4) place('pebbles', x, h, z, 0.8 + rand() * 0.8, pick(ROCK_TINTS));
     else if (roll < 0.75 && !rocky) place('shell', x, h, z, 0.9 + rand() * 0.5);

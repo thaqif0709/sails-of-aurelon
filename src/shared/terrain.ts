@@ -37,7 +37,7 @@ export const SEABED = -30;
 /** Dawnwatch village, on the beach facing the starting waters. */
 export const VILLAGE = { x: 0, z: -153 };
 
-/** Tidehaven, the hub town: a flat round plateau for the town, a beach, and deep water off the harbour. */
+/** Tidehaven, the hub town: its centre (the fountain), the level its streets stand at, and its rough radius. */
 export const HUB = (() => {
   const i = { x: -260, z: -40, r: 95 };
   return { ...i, ground: 3, plateau: i.r * 0.62 };
@@ -55,7 +55,247 @@ export function safeAt(x: number, z: number): string | null {
 
 const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 
-/** The shipwright's slip: a ramp cut into the east shore, then a channel to open water. */
+// ───────────────────────── Tidehaven ─────────────────────────
+//
+// The hub island is drawn from a plan rather than a circle: a coastline made of a few
+// overlapping lobes with bays bitten out of it, a hill behind the town, a rocky western
+// headland, a sand spit to the south-east, and the town itself, whose streets, quay and
+// building lots are pressed flat into the ground at HUB.ground. All positions are metres
+// from the island's centre; +X is east, +Z is south, toward the harbour.
+
+/** A building lot: the piece that stands there, and its footprint (front faces +Z before rot). */
+export interface HavenLot { id: string; alt?: string; x: number; z: number; rot: number; w: number; d: number }
+
+const HALF = Math.PI / 2;
+/** Yaw that turns a piece's front (+Z) to face the point (tx, tz) from (x, z). */
+const faceTo = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
+
+/** Every building in town. The town lays these out; the ground under each is level. */
+export const HAVEN_LOTS: HavenLot[] = [
+  // The tavern looks east across the square; the shipwright works the shore by the slip.
+  { id: 'tavern', x: -33.5, z: -3, rot: HALF, w: 17.8, d: 16.5 },
+  { id: 'shipwright', x: 33, z: 47, rot: 0, w: 22, d: 18 },
+  // The chapel stands at the north-east corner of the square, under the hill.
+  { id: 'chapel', x: 21.5, z: -28, rot: faceTo(21.5, -28, 4, -8), w: 6, d: 9 },
+  // Harbour street: houses down both sides, warehouses on the quay.
+  { id: 'house-row', alt: 'house-a', x: -19.5, z: 32, rot: HALF, w: 12, d: 7 },
+  { id: 'house-tall', alt: 'house-b', x: -25, z: 45.5, rot: HALF, w: 5, d: 7 },
+  { id: 'house-stone', alt: 'house-b', x: 1.5, z: 33, rot: -HALF, w: 6, d: 6 },
+  { id: 'warehouse', alt: 'house-a', x: -43, z: 47.5, rot: 0, w: 14, d: 9 },
+  { id: 'warehouse', alt: 'house-b', x: 5, z: 46.5, rot: 0, w: 14, d: 9 },
+  // Tanners' lane, north-west of the square.
+  { id: 'house-a', x: -27, z: -30, rot: 0.15, w: 7, d: 7 },
+  { id: 'house-wide', alt: 'house-b', x: -42, z: -31.5, rot: -0.1, w: 11, d: 7 },
+  { id: 'cottage', alt: 'house-a', x: -55, z: -27.5, rot: 0.25, w: 4.5, d: 5 },
+  { id: 'house-b', x: -51, z: -11.5, rot: Math.PI + 0.08, w: 7, d: 7 },
+  // Chapel steps, the lane up toward the hill.
+  { id: 'house-stone', alt: 'house-a', x: -12.5, z: -31, rot: HALF, w: 6, d: 6 },
+  { id: 'house-tall', alt: 'house-b', x: 3.5, z: -32.5, rot: -HALF, w: 5, d: 7 },
+  // Cove lane, east of the square.
+  { id: 'house-corner', alt: 'house-b', x: 33, z: -5.5, rot: 0, w: 8, d: 8 },
+  { id: 'house-a', x: 45, z: -4.5, rot: 0.1, w: 7, d: 7 },
+  { id: 'cottage', alt: 'house-b', x: 54, z: -5, rot: -0.3, w: 4.5, d: 5 },
+  { id: 'house-row', alt: 'house-a', x: 37, z: 13.5, rot: Math.PI, w: 12, d: 7 },
+  { id: 'house-b', x: 51, z: 13, rot: Math.PI - 0.15, w: 7, d: 7 },
+];
+
+/** Round-ended polylines: smoothed once, then used for distances. */
+function chaikin(pts: number[][], rounds: number): number[][] {
+  let p = pts;
+  for (let r = 0; r < rounds; r++) {
+    const q: number[][] = [p[0]];
+    for (let k = 0; k < p.length - 1; k++) {
+      const a = p[k], b = p[k + 1];
+      q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    q.push(p[p.length - 1]);
+    p = q;
+  }
+  return p;
+}
+
+/** Paved ways leading off the square: hw is half the width, pts the centreline. */
+export const HAVEN_PATHS: { name: string; hw: number; pts: number[][] }[] = [
+  { name: 'Harbour Street', hw: 4.4, pts: chaikin([[-4, 17], [-7, 29], [-13, 42], [-17, 51], [-17, 58]], 2) },
+  { name: "Tanners' Lane", hw: 2.6, pts: chaikin([[-15, -12], [-28, -21], [-42, -23], [-55, -19.5]], 2) },
+  { name: 'Cove Lane', hw: 2.6, pts: chaikin([[18, -1.5], [34, 4], [47, 3], [54.5, 5]], 2) },
+  { name: 'Chapel Steps', hw: 2.1, pts: chaikin([[-1.5, -17], [-5, -30], [-2.5, -41]], 2) },
+  { name: 'Yard Alley', hw: 2.2, pts: chaikin([[13, 14], [22, 25], [28, 36]], 2) },
+];
+
+/**
+ * The quay: flagstones along the harbour front. Its seaward strip (z0f..z1f) is a stone
+ * wall built out over the beach, with steps down to each pier.
+ */
+export const HAVEN_QUAY = { x0: -52, x1: 15, z0: 52.5, z1: 63.4, fx0: -40, fx1: 6, fz: 66.2 };
+/** Piers run south from the foot of the quay steps. */
+export const HAVEN_PIERS = { xs: [-30, -4], z0: 69, z1: 111, top: 1.8, w: 4 };
+
+/** The square's edge: an uneven round that grew, wider east to west. a = atan2(dz, dx). */
+export function plazaRadius(a: number): number {
+  return Math.min(26.8, 23.2 + 2.0 * Math.cos(2 * a) + 1.3 * Math.sin(3 * a + 2.1) + 0.8 * Math.sin(5 * a + 4.2));
+}
+
+function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const vx = bx - ax, vz = bz - az;
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz || 1)));
+  return Math.hypot(px - ax - vx * t, pz - az - vz * t);
+}
+function lineDist(px: number, pz: number, pts: number[][]): number {
+  let best = Infinity;
+  for (let k = 0; k < pts.length - 1; k++) best = Math.min(best, segDist(px, pz, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]));
+  return best;
+}
+/** Signed distance to an axis-aligned box given by its bounds: negative inside. */
+function boxDist(px: number, pz: number, x0: number, x1: number, z0: number, z1: number): number {
+  const ox = Math.max(x0 - px, px - x1), oz = Math.max(z0 - pz, pz - z1);
+  return ox > 0 && oz > 0 ? Math.hypot(ox, oz) : Math.max(ox, oz);
+}
+/** Signed distance to a lot's footprint, stretched by `front` metres out of its door side. */
+function lotDist(l: HavenLot, px: number, pz: number, front = 0): number {
+  const c = Math.cos(l.rot), s = Math.sin(l.rot);
+  const dx = px - l.x, dz = pz - l.z;
+  const lx = dx * c - dz * s, lz = dx * s + dz * c;
+  return boxDist(lx, lz, -l.w / 2, l.w / 2, -l.d / 2, l.d / 2 + front);
+}
+
+/** Metres inside the paving (square, streets, quay) at a point; negative outside. */
+export function havenPaved(dx: number, dz: number): number {
+  let best = plazaRadius(Math.atan2(dz, dx)) - Math.hypot(dx, dz);
+  for (const p of HAVEN_PATHS) {
+    if (Math.abs(dx - p.pts[0][0]) > 80) continue;
+    best = Math.max(best, p.hw - lineDist(dx, dz, p.pts));
+  }
+  const q = HAVEN_QUAY;
+  best = Math.max(best, -boxDist(dx, dz, q.x0, q.x1, q.z0, q.z1), -boxDist(dx, dz, q.fx0, q.fx1, q.z1 - 1, q.fz));
+  return best;
+}
+
+/** Metres to the nearest building wall (0 inside one). front widens each lot out of its door side. */
+export function havenLotDist(dx: number, dz: number, front = 0): number {
+  let best = Infinity;
+  for (const l of HAVEN_LOTS) {
+    if (Math.abs(dx - l.x) > 40 || Math.abs(dz - l.z) > 40) continue;
+    best = Math.min(best, lotDist(l, dx, dz, front));
+  }
+  return Math.max(0, best);
+}
+
+/** Loose crates and the like that stand off the paving and want level ground: x, z, radius. */
+const PADS = [[-30, 10.5, 4.5], [19, 31, 4.5]];
+
+/** Metres to the nearest thing the town needs level ground under; 0 or less inside it. */
+function townDist(dx: number, dz: number): number {
+  if (Math.abs(dx) > 100 || dz > 100 || dz < -85) return 60;
+  let best = Math.hypot(dx, dz) - 30;                                  // the market square
+  best = Math.min(best, boxDist(dx, dz, -36, 2, 22, 61));               // the harbour street
+  best = Math.min(best, -havenPaved(dx, dz) - 3);
+  for (const l of HAVEN_LOTS) best = Math.min(best, lotDist(l, dx, dz) - 5);
+  for (const p of PADS) best = Math.min(best, Math.hypot(dx - p[0], dz - p[1]) - p[2]);
+  return best;
+}
+
+/** Distance to anything plants must keep clear of: paving, walls and doorways, piers, the slip. */
+export function havenClear(dx: number, dz: number): number {
+  let best = Math.min(-havenPaved(dx, dz), havenLotDist(dx, dz, 4));
+  for (const p of PADS) best = Math.min(best, Math.hypot(dx - p[0], dz - p[1]) - p[2] + 1.5);
+  for (const px of HAVEN_PIERS.xs) if (dz > 60) best = Math.min(best, Math.abs(dx - px) - 3);
+  if (dz > 50) best = Math.min(best, Math.abs(dx - SLIP.x) - 6);
+  return best;
+}
+
+const smax = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * 0.25; };
+
+// The coast: lobes of land (x, z, radius) joined smoothly ...
+const LOBES = [[0, -5, 84], [-8, -62, 44], [38, 38, 36], [-46, 36, 42], [-50, -28, 34]];
+// ... arms reaching out (ax, az, bx, bz, radius at a, radius at b) ...
+const HEAD_W = [-66, 30, -90, 74, 14, 11];
+const ARMS = [HEAD_W, [66, 36, 80, 76, 7.5, 6.5], [80, 76, 66, 103, 6.5, 4]];
+// ... sea stacks off the headlands ...
+const STACKS = [[-89, 95, 5.5], [-75, 104, 3.6], [44, -103, 5], [-98, -44, 4.5]];
+// ... and bays bitten out: the harbour, the east cove, a notch in the west shore.
+const BITES = [[-14, 118, 46], [90, -42, 33], [-106, 2, 25]];
+
+function armSd(a: number[], dx: number, dz: number): number {
+  const vx = a[2] - a[0], vz = a[3] - a[1];
+  const t = Math.max(0, Math.min(1, ((dx - a[0]) * vx + (dz - a[1]) * vz) / (vx * vx + vz * vz)));
+  return a[4] + (a[5] - a[4]) * t - Math.hypot(dx - a[0] - vx * t, dz - a[1] - vz * t);
+}
+
+/** Roughly metres inland of the waterline (negative: out to sea), before the shore's own wobble. */
+function coastSd(dx: number, dz: number): number {
+  let sd = -Infinity;
+  for (const l of LOBES) sd = sd === -Infinity ? l[2] - Math.hypot(dx - l[0], dz - l[1]) : smax(sd, l[2] - Math.hypot(dx - l[0], dz - l[1]), 16);
+  for (const a of ARMS) sd = smax(sd, armSd(a, dx, dz), 8);
+  for (const b of BITES) sd = Math.min(sd, Math.hypot(dx - b[0], dz - b[1]) - b[2]);
+  for (const s of STACKS) sd = Math.max(sd, s[2] - Math.hypot(dx - s[0], dz - s[1]));
+  return sd;
+}
+
+/** How rocky the shore is here, 0 (sand) to 1 (cliff): the west headland, the stacks, the north coast. */
+function rockiness(i: Island, dx: number, dz: number): number {
+  let rk = 1 - smooth((-armSd(HEAD_W, dx, dz) - 4) / 14);
+  for (const s of STACKS) rk = Math.max(rk, 1 - smooth((Math.hypot(dx - s[0], dz - s[1]) - s[2] - 2) / 6));
+  const patch = smooth((fbm(dx * 0.022 + 3, dz * 0.022, i.seed + 7, 2) - 0.4) / 0.2);
+  const north = smooth((-dz - 25) / 45);
+  const cove = 1 - smooth((Math.hypot(dx - 90, dz + 42) - 37) / 14);
+  const south = smooth((dz - 30) / 20);
+  return Math.max(rk, Math.max(north * (0.35 + 0.65 * patch), 0.55 * patch * (1 - south)) * (1 - cove));
+}
+
+interface HavenPoint { h: number; rock: number; town: number }
+
+function havenPoint(i: Island, d: number, dx: number, dz: number): HavenPoint {
+  const td = townDist(dx, dz);
+  const flat = 1 - smooth(td / 5);
+  const town = 1 - smooth(td / 14);
+  const wide = 1 - smooth(td / 34);
+  const wobble = (fbm(dx * 0.013 + 9, dz * 0.013, i.seed + 2, 2) - 0.5) * 22 + (fbm(dx * 0.06, dz * 0.06, i.seed + 4, 2) - 0.5) * 6;
+  const sd = coastSd(dx, dz) + wobble * (1 - wide);
+  const rock = rockiness(i, dx, dz);
+  const ripple = (fbm(dx * 0.05, dz * 0.05, i.seed, 2) - 0.5) * 0.6;
+  let h: number;
+  if (sd >= 0) {
+    // The lie of the land: a hill behind the town with a shoulder to the north-west, a
+    // rise on the west headland and a knoll over the cove, cut into rough terraces.
+    const hill = 6.8 * smooth(1 - Math.hypot((dx + 8) / 54, (dz + 76) / 37));
+    const shoulder = 3.2 * smooth(1 - Math.hypot(dx + 52, dz + 56) / 27);
+    const crag = 4.2 * smooth(1 - (-armSd(HEAD_W, dx, dz) + 14) / 30);
+    const knoll = 2.4 * smooth(1 - Math.hypot(dx - 50, dz + 58) / 24);
+    let rise = Math.max(hill, shoulder) + crag + knoll;
+    const step = rise / 2.3, f = Math.floor(step);
+    rise += ((f + smooth((step - f - 0.3) / 0.4)) * 2.3 - rise) * 0.6;
+    const roll = (fbm(dx * 0.045, dz * 0.045, i.seed + 21, 3) - 0.5) * 1.8;
+    const land = HUB.ground + (rise + roll) * (1 - town);
+    // The shore: sand shelving up to a grassy bank, or rock climbing straight out of the sea.
+    const sand = sd < 8 ? sd / 8 : sd < 15 ? 1 + (HUB.ground - 1) * smooth((sd - 8) / 7) : HUB.ground + (sd - 15) * 0.4;
+    const shore = sand + (sd * 1.5 + 0.1 - sand) * rock + ripple * smooth(sd / 4) * (1 - town);
+    h = Math.min(land, shore);
+    h += (HUB.ground - h) * flat;
+  } else {
+    const out = -sd * (1 + rock * 0.8);
+    h = out < 18 ? -4.5 * Math.pow(out / 18, 0.85) : -4.5 - 11.5 * smooth((out - 18) / 45);
+    h += ripple * smooth(out / 8);
+  }
+  // Below the quay wall the beach is cut down, so the piers stand clear on their posts.
+  const q = HAVEN_QUAY;
+  if (dz > q.z1 + 0.2) {
+    const k = smooth((dx - q.fx0 + 6) / 4) * smooth((q.fx1 + 6 - dx) / 4);
+    h = Math.min(h, h + (1.0 - h) * k);
+  }
+  // Out past the shelf the bottom falls away to the open seabed.
+  if (h < 0) h += (SEABED - h) * smooth((d - 128) / 28) * smooth(-h / 5);
+  return { h, rock, town };
+}
+
+/** What the ground is like at a world point on Tidehaven: for colouring and planting. */
+export function havenSurface(x: number, z: number): { rock: number; town: number; paved: number; clear: number } {
+  const dx = x - HUB.x, dz = z - HUB.z;
+  const i = ISLANDS[0];
+  return { rock: rockiness(i, dx, dz), town: 1 - smooth(townDist(dx, dz) / 14), paved: havenPaved(dx, dz), clear: havenClear(dx, dz) };
+}
+
+/** The shipwright's slip: a ramp cut into the shore below the yard, then a channel to open water. */
 export const SLIP = { x: 29, z0: 52, w: 8 };
 function slipCut(dx: number, dz: number): number {
   if (dz < SLIP.z0 - 1) return Infinity;
@@ -68,18 +308,7 @@ function slipCut(dx: number, dz: number): number {
 }
 
 function havenHeight(i: Island, d: number, dx: number, dz: number): number {
-  return Math.min(havenBase(i, d, dx, dz), slipCut(dx, dz));
-}
-
-function havenBase(i: Island, d: number, dx: number, dz: number): number {
-  const dn = d / i.r;
-  if (dn < 0.62) return HUB.ground;
-  const ripple = (fbm(dx * 0.05, dz * 0.05, i.seed, 2) - 0.5) * 0.6;
-  // A grassy bank down to the sand, then the beach, then the harbour shelf.
-  if (dn < 0.76) return HUB.ground + (0.7 - HUB.ground) * smooth((dn - 0.62) / 0.14);
-  if (dn < 0.98) return 0.7 + (-3.5 - 0.7) * smooth((dn - 0.76) / 0.22) + ripple * smooth((dn - 0.76) / 0.1);
-  if (dn < 1.5) return -3.5 + (-16 + 3.5) * smooth((dn - 0.98) / 0.52) + ripple;
-  return -16 + (SEABED + 16) * smooth((dn - 1.5) / 0.2);
+  return Math.min(havenPoint(i, d, dx, dz).h, slipCut(dx, dz));
 }
 
 function islandHeight(i: Island, x: number, z: number): number {
