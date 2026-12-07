@@ -556,3 +556,28 @@ class Wake {
     this.mat.opacity = 0.5 + night * 0.4;
   }
 }
+
+/**
+ * How far apart two hulls are, treating each as a capsule along its keel (bow to stern,
+ * as wide as the beam). Returns the gap (negative when they overlap) and the direction
+ * from b to a along which to push a clear.
+ */
+export function hullGap(a: { x: number; z: number; heading: number }, b: { x: number; z: number; heading: number }) {
+  const L = HALF_LEN - 2.2, R = 2.5;
+  const seg = (s: { x: number; z: number; heading: number }) => {
+    const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
+    return [s.x - fx * L, s.z - fz * L, s.x + fx * L, s.z + fz * L];
+  };
+  const [ax0, az0, ax1, az1] = seg(a), [bx0, bz0, bx1, bz1] = seg(b);
+  // Closest points between the two keel segments.
+  const ux = ax1 - ax0, uz = az1 - az0, vx = bx1 - bx0, vz = bz1 - bz0, wx = ax0 - bx0, wz = az0 - bz0;
+  const A = ux * ux + uz * uz, B = ux * vx + uz * vz, C = vx * vx + vz * vz, D = ux * wx + uz * wz, E = vx * wx + vz * wz;
+  const den = A * C - B * B;
+  let s = den > 1e-6 ? Math.min(1, Math.max(0, (B * E - C * D) / den)) : 0;
+  let t = (B * s + E) / C;
+  if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -D / A)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (B - D) / A)); }
+  let nx = ax0 + ux * s - (bx0 + vx * t), nz = az0 + uz * s - (bz0 + vz * t);
+  const d = Math.hypot(nx, nz);
+  if (d > 1e-4) { nx /= d; nz /= d; } else { nx = a.x - b.x || 1; nz = a.z - b.z; const m = Math.hypot(nx, nz); nx /= m; nz /= m; }
+  return { gap: d - 2 * R, nx, nz };
+}

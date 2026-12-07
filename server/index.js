@@ -149,7 +149,11 @@ wss.on('connection', (ws) => {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.t === 'hello' && !sea) {
-      const code = cleanCode(msg.sea);
+      let code = cleanCode(msg.sea);
+      // The public sea overflows into Public 2, 3, ... rather than turning anyone away.
+      if (code === 'PUBLIC') {
+        for (let n = 2; getSea(code).sailors.size >= MAX_PER_SEA && n < 100; n++) code = 'PUBLIC' + n;
+      }
       const target = getSea(code);
       if (target.sailors.size >= MAX_PER_SEA) {
         send(ws, { t: 'full', sea: code });
@@ -218,7 +222,7 @@ wss.on('connection', (ws) => {
     }
     sea.sailors.delete(id);
     broadcast(sea, { t: 'leave', id });
-    if (sea.sailors.size === 0 && sea.code !== 'PUBLIC') seas.delete(sea.code);
+    if (sea.sailors.size === 0 && sea.code !== 'PUBLIC') seas.delete(sea.code); // overflow seas too
     sea = null;
   };
   ws.on('close', leave);

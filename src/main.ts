@@ -13,7 +13,7 @@ import { bardPlaying, tuneAt, TUNE_MS } from './world/hub/tune';
 import { buildIslands, ISLANDS, VILLAGE, HUB, nearestIsland, terrainHeight, safeAt } from './world/islands';
 import { look, sampleLook, sunDirection, moonDirection } from './world/daycycle';
 import { heightAt, sea } from './world/waves';
-import { Ship, DECK_Y } from './entities/ship';
+import { Ship, DECK_Y, hullGap } from './entities/ship';
 import { Player, type ShipRef } from './player/player';
 import { Input } from './player/input';
 import { SeaLink, type SailorState, type SailorInfo } from './net/net';
@@ -117,24 +117,37 @@ let myId = 1;
 const myRef: ShipRef = { id: myId, ship: myShip, mine: true };
 player.board(myRef, 0.7, -4.4);
 
-function placeShipAtStart() {
-  // In Tidehaven's harbour, off the south piers, bow towards the town.
-  for (let tries = 0; tries < 60; tries++) {
-    const x = HUB.x + (Math.random() - 0.5) * 60;
-    const z = HUB.z + HUB.r + 30 + Math.random() * 15; // beyond the pier ends
-    let clear = true;
-    for (let k = -12; k <= 12 && clear; k += 3) if (terrainHeight(x, z + k) > -4) clear = false;
-    if (clear) {
-      myShip.state.x = x;
-      myShip.state.z = z;
-      myShip.state.heading = 0; // bow along -Z, facing the harbour
-      return;
-    }
+// Where ships wait in Tidehaven: berths along both sides of the two piers (bow out to
+// sea), then anchorage spots in rows beyond the pier ends. Each sailor takes the first
+// one that no other ship is sitting in, so a busy harbour fills up instead of stacking
+// every new arrival in the same place.
+const BERTHS: { x: number; z: number; heading: number }[] = (() => {
+  const out: { x: number; z: number; heading: number }[] = [];
+  const off = HAVEN_PIERS.w / 2 + 4.4;
+  // The harbourmaster's berth first: the outer side of the east pier, near its end.
+  for (const z of [100, 84]) for (const [px, side] of [[HAVEN_PIERS.xs[1], 1], [HAVEN_PIERS.xs[1], -1], [HAVEN_PIERS.xs[0], 1], [HAVEN_PIERS.xs[0], -1]]) {
+    out.push({ x: HUB.x + px + side * off, z: HUB.z + z, heading: Math.PI });
   }
-  myShip.state.x = HUB.x;
-  myShip.state.z = HUB.z + HUB.r + 35;
+  for (let row = 0; row < 4; row++) for (let col = 0; col < 7; col++) {
+    const x = HUB.x - 17 + (col % 2 ? 1 : -1) * Math.ceil(col / 2) * 15 + (row % 2) * 7;
+    const z = HUB.z + 128 + row * 20;
+    if (terrainHeight(x, z - 9) < -3.5 && terrainHeight(x, z + 9) < -3.5) out.push({ x, z, heading: 0 });
+  }
+  return out.filter((b, i) => i < 8 ? terrainHeight(b.x, b.z) < -1.5 && terrainHeight(b.x, b.z - 7) < -0.8 : true);
+})();
+let berthAt: { x: number; z: number } | null = null;
+/** Put the ship in the first free berth (pier berths only from `from`). */
+function takeBerth(pierFirst: boolean) {
+  const ships = [...remotes.values()].filter((r) => r.hasState).map((r) => r.ship.state);
+  const list = pierFirst ? BERTHS : BERTHS.slice(BERTHS.findIndex((b) => b.heading === 0));
+  const free = list.find((b) => ships.every((o) => hullGap(b, o).gap > 1.5)) ?? list[(myId * 7) % list.length];
+  myShip.state.x = free.x;
+  myShip.state.z = free.z;
+  myShip.state.heading = free.heading;
+  myShip.state.speed = 0;
+  myShip.state.sail = 0;
+  berthAt = { x: free.x, z: free.z };
 }
-placeShipAtStart();
 
 // Ship and character customization updates.
 function applyProfile() {
@@ -161,6 +174,7 @@ let t = 0; // seconds of sea time, for waves
 
 const labelLayer = $('labels');
 const remotes = new Map<number, RemoteSailor>();
+takeBerth(false);
 let netStatus: 'connecting' | 'online' | 'offline' | 'full' = 'offline';
 let seaName = '';
 
@@ -190,6 +204,10 @@ const link = new SeaLink({
     for (const r of [...remotes.keys()]) removeRemote(r);
     for (const s of sailors) addRemote(s);
     social.clearLog();
+    // Now that we can see the harbour, move off a berth someone else already holds.
+    if (berthAt && Math.hypot(myShip.state.x - berthAt.x, myShip.state.z - berthAt.z) < 1 && playing) {
+      takeBerth(BERTHS.some((b) => b.heading !== 0 && b.x === berthAt!.x && b.z === berthAt!.z));
+    }
   },
   join(info) { addRemote(info); toast(`${info.name}`, 'A sail on the horizon', 3500); },
   leave(id) { removeRemote(id); },
@@ -905,7 +923,6 @@ let phaseName = '';
 // alongside its end (bow out to sea), so a first voyage starts on the pier.
 const PIER_X = HUB.x + HAVEN_PIERS.xs[1];
 const HM_POS = new THREE.Vector3(PIER_X + 1.0, HAVEN_PIERS.top, HUB.z + 96);
-const MOOR = { x: PIER_X + HAVEN_PIERS.w / 2 + 4.4, z: HUB.z + 100, heading: Math.PI };
 const harbourmaster = new Character({ skin: 1, hair: 4, beard: 0, coat: 5, pants: 2, sash: 3, hat: 2, hatColor: 2, style: 2 });
 harbourmaster.root.position.copy(HM_POS);
 harbourmaster.root.rotation.y = -Math.PI / 2;
@@ -922,13 +939,7 @@ const HM_LINES = [
   'Bring me any old pages you find down there. I pay fair.',
 ];
 
-function moorAtPier() {
-  myShip.state.x = MOOR.x;
-  myShip.state.z = MOOR.z;
-  myShip.state.heading = MOOR.heading;
-  myShip.state.speed = 0;
-  myShip.state.sail = 0;
-}
+function moorAtPier() { takeBerth(true); }
 
 // What each objective points at.
 const spotOf = (pred: (sp: TownSpot) => boolean) => town.spots.find(pred)?.pos.clone() ?? new THREE.Vector3(HUB.x, HUB.ground, HUB.z);
@@ -1281,16 +1292,15 @@ function frame(now: number) {
     if (input.tap('KeyM')) openChart(true);
     if (input.tap('KeyG')) { link.send({ t: 'emote', e: 'wave' }); waveTimer = 2.5; }
     myShip.simulate(dt, wind);
-    // Keep clear of other ships.
+    // Keep clear of other ships: hulls push apart, and a knock takes the way off her.
     for (const r of remotes.values()) {
       if (!r.hasState) continue;
-      const dx = myShip.state.x - r.ship.state.x, dz = myShip.state.z - r.ship.state.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 11 && d > 0.01) {
-        const push = (11 - d) * dt * 3;
-        myShip.state.x += (dx / d) * push;
-        myShip.state.z += (dz / d) * push;
-        myShip.state.speed *= 1 - dt * 2;
+      const h = hullGap(myShip.state, r.ship.state);
+      if (h.gap < 0) {
+        const push = Math.min(-h.gap, 4 * dt + -h.gap * dt * 6);
+        const nx = myShip.state.x + h.nx * push, nz = myShip.state.z + h.nz * push;
+        if (!myShip.hullHits(nx, nz, myShip.state.heading)) { myShip.state.x = nx; myShip.state.z = nz; }
+        myShip.state.speed *= 1 - Math.min(1, dt * 3);
       }
     }
   } else {
@@ -1654,7 +1664,7 @@ function updateHud(dt: number, dayT: number) {
   const strength = wind.strength > 0.85 ? 'fresh breeze' : wind.strength > 0.65 ? 'steady breeze' : 'light airs';
   windEl.textContent = `Wind from the ${compassName(windFrom)} · ${strength}`;
 
-  seaEl.textContent = netStatus === 'online' ? `Sea: ${seaName === 'PUBLIC' ? 'Public sea' : seaName}` : netStatus === 'connecting' ? 'Finding the sea...' : netStatus === 'full' ? 'That sea is full' : 'Sailing alone (offline)';
+  seaEl.textContent = netStatus === 'online' ? `Sea: ${seaName === 'PUBLIC' ? 'Public sea' : /^PUBLIC\d+$/.test(seaName) ? `Public sea ${seaName.slice(6)}` : seaName}` : netStatus === 'connecting' ? 'Finding the sea...' : netStatus === 'full' ? 'That sea is full' : 'Sailing alone (offline)';
   const others = [...remotes.values()].filter((r) => r.hasState).length;
   sailorsEl.textContent = netStatus === 'online' ? `${others + 1} sailor${others ? 's' : ''} in this sea` : '';
 

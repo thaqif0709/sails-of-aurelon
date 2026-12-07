@@ -186,7 +186,7 @@ export class Social {
       name.textContent = f.username;
       const state = document.createElement('span');
       state.className = 'state';
-      state.textContent = f.status === 'incoming' ? 'wants to be friends' : f.status === 'outgoing' ? 'request sent' : f.online ? (f.sea && f.sea !== 'PUBLIC' ? `online · sea ${f.sea}` : 'online') : 'offline';
+      state.textContent = f.status === 'incoming' ? 'wants to be friends' : f.status === 'outgoing' ? 'request sent' : f.online ? (!f.sea || f.sea === 'PUBLIC' ? 'online' : /^PUBLIC\d+$/.test(f.sea) ? `online · public sea ${f.sea.slice(6)}` : `online · sea ${f.sea}`) : 'offline';
       li.append(dot, name, state);
       const btn = (label: string, cls: string, fn: () => void) => {
         const b = document.createElement('button');
