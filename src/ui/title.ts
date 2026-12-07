@@ -22,12 +22,18 @@ export function saveProfile(p: Profile) {
   localStorage.setItem(KEY, JSON.stringify(p));
 }
 
-type Row =
+type Row = { group?: 'ship' } & (
   | { label: string; kind: 'color'; colors: string[]; get: () => number; set: (v: number) => void }
-  | { label: string; kind: 'list'; names: string[]; get: () => number; set: (v: number) => void };
+  | { label: string; kind: 'list'; names: string[]; get: () => number; set: (v: number) => void });
 
-/** Builds the customization pickers. `onChange` fires after every change. */
-export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: () => void) {
+export type CustomTab = 'sailor' | 'ship';
+
+/**
+ * Builds the customization pickers, in two tabs: the sailor and the ship. `onChange`
+ * fires after every change, `onTab` when a tab is picked or a row in it is changed (so the
+ * camera can turn to what is being dressed).
+ */
+export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: () => void, onTab: (t: CustomTab) => void = () => {}) {
   const L = profile.look;
   const S = profile.ship;
   const rows: Row[] = [
@@ -42,12 +48,34 @@ export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: (
     { label: 'Accent', kind: 'color', colors: CLOTH, get: () => L.accent ?? 5, set: (v) => (L.accent = v) },
     { label: 'Sash & scarf', kind: 'color', colors: CLOTH, get: () => L.sash, set: (v) => (L.sash = v) },
     { label: 'Trousers', kind: 'color', colors: CLOTH, get: () => L.pants, set: (v) => (L.pants = v) },
-    { label: 'Hull paint', kind: 'color', colors: HULL_COLORS, get: () => S.hull, set: (v) => (S.hull = v) },
-    { label: 'Sails', kind: 'color', colors: SAIL_COLORS, get: () => S.sail, set: (v) => (S.sail = v) },
-    { label: 'Trim & flag', kind: 'color', colors: TRIM_COLORS, get: () => S.trim, set: (v) => (S.trim = v) },
+    { group: 'ship', label: 'Hull paint', kind: 'color', colors: HULL_COLORS, get: () => S.hull, set: (v) => (S.hull = v) },
+    { group: 'ship', label: 'Sails', kind: 'color', colors: SAIL_COLORS, get: () => S.sail, set: (v) => (S.sail = v) },
+    { group: 'ship', label: 'Trim & flag', kind: 'color', colors: TRIM_COLORS, get: () => S.trim, set: (v) => (S.trim = v) },
   ];
   const refreshers: (() => void)[] = [];
   root.innerHTML = '';
+  const tabs = document.createElement('div');
+  tabs.className = 'custom-tabs';
+  const sailorRows = document.createElement('div');
+  const shipRows = document.createElement('div');
+  shipRows.className = 'hidden';
+  const tabBtn: Record<CustomTab, HTMLButtonElement> = { sailor: document.createElement('button'), ship: document.createElement('button') };
+  let tab: CustomTab = 'sailor';
+  const show = (t: CustomTab) => {
+    tab = t;
+    sailorRows.classList.toggle('hidden', t !== 'sailor');
+    shipRows.classList.toggle('hidden', t !== 'ship');
+    for (const k of ['sailor', 'ship'] as CustomTab[]) tabBtn[k].classList.toggle('on', k === t);
+    onTab(t);
+  };
+  tabBtn.sailor.textContent = 'Your sailor';
+  tabBtn.ship.textContent = 'Your ship';
+  for (const k of ['sailor', 'ship'] as CustomTab[]) { tabBtn[k].onclick = () => show(k); tabs.appendChild(tabBtn[k]); }
+  tabBtn.sailor.classList.add('on');
+  const hint = document.createElement('div');
+  hint.className = 'custom-hint';
+  hint.textContent = 'Drag to turn · right-drag to move · wheel to zoom';
+  root.append(tabs, sailorRows, shipRows, hint);
   for (const r of rows) {
     const row = document.createElement('div');
     row.className = 'custom-row';
@@ -59,18 +87,19 @@ export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: (
     prev.textContent = '<';
     const next = document.createElement('button');
     next.textContent = '>';
-    const show = document.createElement('div');
+    const swatch = document.createElement('div');
     const n = r.kind === 'color' ? r.colors.length : r.names.length;
     const refresh = () => {
       const v = r.get() % n;
-      if (r.kind === 'color') { show.className = 'swatch'; show.style.background = r.colors[v]; show.textContent = ''; }
-      else { show.className = 'val'; show.textContent = r.names[v]; }
+      if (r.kind === 'color') { swatch.className = 'swatch'; swatch.style.background = r.colors[v]; swatch.textContent = ''; }
+      else { swatch.className = 'val'; swatch.textContent = r.names[v]; }
     };
-    prev.onclick = () => { r.set((r.get() + n - 1) % n); refresh(); onChange(); };
-    next.onclick = () => { r.set((r.get() + 1) % n); refresh(); onChange(); };
-    picker.append(prev, show, next);
+    const t: CustomTab = r.group === 'ship' ? 'ship' : 'sailor';
+    prev.onclick = () => { r.set((r.get() + n - 1) % n); refresh(); onTab(t); onChange(); };
+    next.onclick = () => { r.set((r.get() + 1) % n); refresh(); onTab(t); onChange(); };
+    picker.append(prev, swatch, next);
     row.append(label, picker);
-    root.appendChild(row);
+    (t === 'ship' ? shipRows : sailorRows).appendChild(row);
     refresh();
     refreshers.push(refresh);
   }
@@ -84,5 +113,6 @@ export function buildCustomizer(root: HTMLElement, profile: Profile, onChange: (
       onChange();
     },
     refresh() { refreshers.forEach((f) => f()); },
+    get tab() { return tab; },
   };
 }

@@ -7,9 +7,9 @@ import { terrainHeight } from '../world/islands';
 import { platformHit } from '../world/collide';
 import type { Look } from '../world/daycycle';
 
-export const HULL_COLORS = ['#5a3a26', '#2f3a4a', '#6a2a2a', '#2e4a38', '#3a2a44', '#d8d0c0'];
-export const SAIL_COLORS = ['#f2ead8', '#e8c88a', '#c84a3a', '#2c2c34', '#5a8ac8', '#8ac89a'];
-export const TRIM_COLORS = ['#c8a24a', '#e8e0d0', '#3a8a8a', '#a83a3a', '#6a4aa8', '#e8a83a'];
+export const HULL_COLORS = ['#5a3a26', '#2f3a4a', '#6a2a2a', '#2e4a38', '#3a2a44', '#d8d0c0', '#1c1c22', '#8a5a2e', '#2a5a6a', '#b8862e', '#6a6e72', '#4a2418'];
+export const SAIL_COLORS = ['#f2ead8', '#e8c88a', '#c84a3a', '#2c2c34', '#5a8ac8', '#8ac89a', '#d88aa8', '#e8a83a', '#8a6ac8', '#3a6a5a', '#a8a8a0', '#7a3a2a'];
+export const TRIM_COLORS = ['#c8a24a', '#e8e0d0', '#3a8a8a', '#a83a3a', '#6a4aa8', '#e8a83a', '#2a2a30', '#4a8a3a', '#3a5aa8', '#d86a8a', '#7ad0d8', '#8a8a8a'];
 
 /** Ship-local geometry. Forward is -z. The main deck is at y = 1.6, the quarterdeck at y = 2.8. */
 export const DECK_Y = 1.6;

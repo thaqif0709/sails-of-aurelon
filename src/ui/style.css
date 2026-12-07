@@ -346,3 +346,8 @@ input[type=password] { display: block; width: 100%; padding: 7px 9px; font: inhe
 #menu-acct { position: absolute; top: 22px; right: 28px; font-size: 13px; }
 #menu-acct.hidden { display: none; }
 #menu .panel { position: relative; }
+.custom-tabs { display: flex; margin: 12px 0 6px; }
+.custom-tabs button { flex: 1; padding: 5px 8px; font-size: 14px; box-shadow: none; margin-left: -2px; }
+.custom-tabs button.on { background: #b5651d; color: #fff4dc; }
+.custom-hint { font-family: 'Silkscreen', monospace; font-size: 9px; color: var(--brass-dark); opacity: .8; margin-top: 6px; }
+#custom .hidden { display: none; }

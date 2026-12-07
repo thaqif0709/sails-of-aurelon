@@ -62,7 +62,9 @@ Passwords are hashed with scrypt, and only hashes of session tokens are stored. 
 
 ## Play
 
-On the title card, pick a name, tweak your captain (skin, hair colour and style: short, long, ponytail, braids, bun, curls or cropped; beard; hat; and an outfit: frock coat, waistcoat, shirt, striped shirt, long coat, dress, apron or cloak, in a main and an accent colour from 19) and ship, and enter a **sea code**. Friends who type the same code share your sea, its weather and its time of day. Leave the code empty to join the public sea.
+On the title card, pick a name, tweak your captain (skin, hair colour and style: short, long, ponytail, braids, bun, curls or cropped; beard; hat; and an outfit: frock coat, waistcoat, shirt, striped shirt, long coat, dress, apron or cloak, in a main and an accent colour from 19) on the *Your sailor* tab, and paint your ship (hull, sails, trim and flag, 12 colours each) on the *Your ship* tab. While customizing, drag to turn the view, right-drag (or shift-drag) to move it and use the wheel to zoom. Then enter a **sea code**. Friends who type the same code share your sea, its weather and its time of day. Leave the code empty to join the public sea; when it holds 40 sailors, newcomers go to Public sea 2, 3, and so on.
+
+Ships wait in Tidehaven in the first free berth along the two piers, then at anchor beyond them, so a busy harbour fills up instead of stacking ships on one spot. Hulls bump and push apart.
 
 | Key | Action |
 | --- | --- |
@@ -80,7 +82,10 @@ On the title card, pick a name, tweak your captain (skin, hair colour and style:
 | P | Photo mode (hides the HUD) |
 | M | Sea chart (map) |
 | N | Mute |
-| Esc or Tab | Controls, settings (pixel size, graphics, volume), discovered islands, bestiary, satchel |
+| Enter | Chat. Tab switches between Global (everyone online) and Friends; Enter sends, Esc closes |
+| Esc or Tab | Controls, settings (pixel size, graphics, volume), friends, discovered islands, bestiary, satchel, log out |
+
+**Friends.** Signed-in sailors can add each other by account name in the ship's log (Esc). Requests can be accepted, declined or cancelled; the list shows who is online and in which sea. Friends chat reaches your friends in any sea.
 
 With the sail furled, the ship rows slowly, which helps get off a beach.
 

@@ -19,7 +19,7 @@ import { Input } from './player/input';
 import { SeaLink, type SailorState, type SailorInfo } from './net/net';
 import { RemoteSailor } from './net/remote';
 import { SeaAudio } from './audio/audio';
-import { loadProfile, buildCustomizer } from './ui/title';
+import { loadProfile, buildCustomizer, type CustomTab } from './ui/title';
 import { Underwater, type WreckSite } from './world/underwater';
 import { Creatures } from './entities/creatures';
 import { Sharks } from './entities/sharks';
@@ -253,7 +253,7 @@ const seaInput = $<HTMLInputElement>('sea-code');
 nameInput.value = profile.name;
 seaInput.value = params.get('sea') || profile.sea;
 let lastCustomize = -1e9;
-const customizer = buildCustomizer($('custom'), profile, () => { applyProfile(); persist(); lastCustomize = performance.now(); });
+const customizer = buildCustomizer($('custom'), profile, () => { applyProfile(); persist(); lastCustomize = performance.now(); }, (t) => focusOn(t));
 $('randomize').onclick = () => customizer.randomize();
 $('set-sail').onclick = () => setSail();
 nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') setSail(); });
@@ -1574,13 +1574,60 @@ function frame(now: number) {
 
 let waveTimer = 0;
 
+// The title camera: a wide postcard of the ship at dawn, or, while customizing, a close
+// view of the sailor or the ship that the player can turn (drag), move (right-drag or
+// shift-drag) and zoom (wheel). It drifts back to the postcard after a while untouched.
+const orbit = { mode: 'sailor' as CustomTab, yaw: 0, pitch: 0.05, dist: 3.6, panX: 0, panY: 0 };
+const ORBIT_LIMIT = { sailor: { near: 1.2, far: 8, pan: 1.1 }, ship: { near: 8, far: 46, pan: 9 } };
+function focusOn(t: CustomTab) {
+  if (orbit.mode !== t || performance.now() - lastCustomize > 20000) {
+    orbit.mode = t;
+    orbit.yaw = t === 'ship' ? 0.35 : 0;
+    orbit.pitch = t === 'ship' ? 0.18 : 0.05;
+    orbit.dist = t === 'ship' ? 24 : 3.6;
+    orbit.panX = orbit.panY = 0;
+  }
+  lastCustomize = performance.now();
+}
+{
+  let drag: { x: number; y: number; pan: boolean } | null = null;
+  const onTitle = (e: Event) => !playing && !(e.target as HTMLElement).closest('.title-card, button, input');
+  window.addEventListener('pointerdown', (e) => {
+    if (!onTitle(e)) return;
+    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
+    focusOn(orbit.mode);
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || playing) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    const lim = ORBIT_LIMIT[orbit.mode];
+    if (drag.pan) {
+      const k = orbit.dist * 0.0022;
+      orbit.panX = Math.max(-lim.pan, Math.min(lim.pan, orbit.panX - dx * k));
+      orbit.panY = Math.max(-lim.pan, Math.min(lim.pan, orbit.panY + dy * k));
+    } else {
+      orbit.yaw -= dx * 0.008;
+      orbit.pitch = Math.max(-0.45, Math.min(1.25, orbit.pitch + dy * 0.006));
+    }
+    lastCustomize = performance.now();
+  });
+  window.addEventListener('pointerup', () => { drag = null; });
+  window.addEventListener('contextmenu', (e) => { if (onTitle(e)) e.preventDefault(); });
+  window.addEventListener('wheel', (e) => {
+    if (!onTitle(e)) return;
+    focusOn(orbit.mode);
+    const lim = ORBIT_LIMIT[orbit.mode];
+    orbit.dist = Math.max(lim.near, Math.min(lim.far, orbit.dist * Math.exp(e.deltaY * 0.0012)));
+  }, { passive: true });
+}
+
 function titleCamera(dt: number) {
   titleT += dt;
-  // Frame the captain on deck with the dawn behind.
   player.updateWorldFromLocal();
   const c = player.character;
   c.root.position.copy(player.world);
-  const close = performance.now() - lastCustomize < 7000;
+  const close = performance.now() - lastCustomize < 20000;
   // Face the sunrise so the light falls on the captain's face.
   const faceYaw = -1.25;
   c.root.rotation.set(0, faceYaw, 0);
@@ -1589,21 +1636,32 @@ function titleCamera(dt: number) {
   const h = myShip.state.heading;
   const fx = -Math.sin(h), fz = -Math.cos(h);
   const rx = -fz, rz = fx;
-  // Wide postcard of the ship at dawn; close on the captain while customizing.
   const sway = Math.sin(titleT * 0.08);
   const ship = myShip.group.position;
-  const center = close
-    ? player.world.clone().add(new THREE.Vector3(0, 1.25, 0))
-    : new THREE.Vector3(ship.x, myShip.y + 6, ship.z).addScaledVector(new THREE.Vector3(fx, 0, fz), -1.5);
-  const dist = 27 + sway * 2;
   const facing = new THREE.Vector3(-Math.sin(faceYaw), 0, -Math.cos(faceYaw));
-  updateStudio(dt, player.world, facing, close ? 1 : 0.5);
-  const camPos = close
-    ? center.clone().addScaledVector(facing, 3.6).add(new THREE.Vector3(0, 0.25, 0))
-    : center.clone()
+  let center: THREE.Vector3, camPos: THREE.Vector3;
+  if (close) {
+    // Orbit the subject: `base` is the direction the camera sits in at yaw 0.
+    const ship_ = orbit.mode === 'ship';
+    const base = ship_ ? new THREE.Vector3(-rx, 0, -rz) : facing.clone();
+    base.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbit.yaw);
+    const dir = base.multiplyScalar(Math.cos(orbit.pitch)).add(new THREE.Vector3(0, Math.sin(orbit.pitch), 0));
+    const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    center = ship_
+      ? new THREE.Vector3(ship.x, myShip.y + 4, ship.z)
+      : player.world.clone().add(new THREE.Vector3(0, 1.15, 0));
+    center.addScaledVector(right, orbit.panX).add(new THREE.Vector3(0, orbit.panY, 0));
+    camPos = center.clone().addScaledVector(dir, orbit.dist);
+    camPos.y = Math.max(camPos.y, 0.6);
+  } else {
+    center = new THREE.Vector3(ship.x, myShip.y + 6, ship.z).addScaledVector(new THREE.Vector3(fx, 0, fz), -1.5);
+    const dist = 27 + sway * 2;
+    camPos = center.clone()
       .add(new THREE.Vector3(-rx * dist, -2.5 + Math.sin(titleT * 0.2) * 0.3, -rz * dist))
       .add(new THREE.Vector3(fx * 3, 0, fz * 3));
-  camera.position.lerp(camPos, Math.min(1, dt * (close ? 3 : 1.2)));
+  }
+  updateStudio(dt, player.world, facing, close && orbit.mode === 'sailor' ? 1 : 0.5);
+  camera.position.lerp(camPos, Math.min(1, dt * (close ? 6 : 1.2)));
   camera.lookAt(center);
   // Turn so the subject sits to the right of the title card.
   camera.rotateY(0.32);
