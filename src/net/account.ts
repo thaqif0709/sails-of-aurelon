@@ -7,6 +7,8 @@ import type { SaveData } from '../game/save';
 
 const TOKEN_KEY = 'soa.token';
 
+export interface Friend { username: string; status: 'friends' | 'incoming' | 'outgoing'; online: boolean; sea: string | null }
+
 export interface AccountState { username: string | null; syncing: 'idle' | 'saving' | 'saved' | 'error' | 'offline' }
 
 export class Account {
@@ -34,6 +36,16 @@ export class Account {
       throw new Error(msg);
     }
     return data as T;
+  }
+
+  /** The session token, for the sea server to know who you are. */
+  get sessionToken() { return this.signedIn ? this.token : null; }
+
+  async friends(): Promise<Friend[]> {
+    return (await this.call<{ friends: Friend[] }>('GET', '/api/friends')).friends;
+  }
+  async friendAction(action: 'add' | 'accept' | 'remove', username: string): Promise<Friend[]> {
+    return (await this.call<{ friends: Friend[] }>('POST', `/api/friends/${action}`, { username })).friends;
   }
 
   /** Resume a stored session. Returns the server save, or null if there isn't one. */

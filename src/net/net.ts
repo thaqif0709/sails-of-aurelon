@@ -6,6 +6,8 @@ export interface ShipNet { x: number; z: number; h: number; sp: number; sl: numb
 export interface SailorState { ship: ShipNet; p: PlayerNet }
 export interface SailorInfo { id: number; name: string; look: Record<string, number>; state: SailorState | null }
 
+export interface ChatLine { ch: 'global' | 'friends' | 'system'; from?: string; user?: string | null; text: string; at?: number }
+
 type Handlers = {
   welcome(id: number, sea: string, clock: number, dayMs: number, sailors: SailorInfo[]): void;
   join(info: SailorInfo): void;
@@ -18,6 +20,10 @@ type Handlers = {
   look(id: number, look: Record<string, number>, name: string): void;
   emote(id: number, e: string): void;
   status(s: 'connecting' | 'online' | 'offline' | 'full'): void;
+  /** A chat line (global, friends, or a note from the server). */
+  chat(line: ChatLine): void;
+  /** Something changed in your friends list: fetch it again. */
+  friends(): void;
   clock(clock: number): void;
 };
 
@@ -33,6 +39,9 @@ export class SeaLink {
 
   constructor(private h: Handlers) {}
 
+  /** The account session token, sent with hello so the server knows who you are. */
+  token: () => string | null = () => null;
+
   connect(name: string, look: Record<string, number>, sea: string) {
     this.closedByUs = false;
     const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
@@ -42,7 +51,7 @@ export class SeaLink {
     this.ws = ws;
     const timeout = window.setTimeout(() => { if (!this.online) { ws.close(); } }, 5000);
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: 'hello', name, look, sea }));
+      ws.send(JSON.stringify({ t: 'hello', name, look, sea, token: this.token() ?? undefined }));
     };
     ws.onmessage = (ev) => {
       let m: any;
@@ -56,6 +65,7 @@ export class SeaLink {
           this.sea = m.sea;
           this.h.status('online');
           this.h.welcome(m.id, m.sea, m.clock, m.dayMs, m.sailors);
+          for (const line of m.chat ?? []) this.h.chat(line);
           window.clearInterval(this.pingTimer);
           this.pingTimer = window.setInterval(() => this.send({ t: 'ping', c: performance.now() }), 10000);
           break;
@@ -70,6 +80,8 @@ export class SeaLink {
         case 'emote': this.h.emote(m.id, m.e); break;
         case 'pong': this.h.clock(m.clock + (performance.now() - m.c) / 2); break;
         case 'full': this.h.status('full'); break;
+        case 'chat': this.h.chat(m); break;
+        case 'friends': this.h.friends(); break;
       }
     };
     ws.onclose = () => {

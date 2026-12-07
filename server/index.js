@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { handleApi } from './accounts.js';
+import { handleApi, userFromToken, friendKeys } from './accounts.js';
+import { addOnline, removeOnline, notify } from './presence.js';
 import { tickSharks, hitShark } from './sharks.js';
 import { tickMonsters, hitMonster } from './monsters.js';
 
@@ -102,6 +103,38 @@ function broadcast(sea, msg, exceptId) {
   for (const [id, s] of sea.sailors) if (id !== exceptId && s.ws.readyState === 1) s.ws.send(data);
 }
 
+// ── Chat ──
+// Global chat reaches every sailor on the server, in any sea; friends' chat reaches the
+// sender's accepted friends wherever they are. Lines are short, plain text, rate-limited.
+const CHAT_MAX = 160;
+const history = []; // the last few global lines, for sailors who join
+function cleanChat(raw) {
+  return String(raw ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+}
+function chatAllowed(me) {
+  const now = Date.now();
+  me.chatTimes = (me.chatTimes ?? []).filter((t) => now - t < 10000);
+  if (me.chatTimes.length >= 5) return false;
+  me.chatTimes.push(now);
+  return true;
+}
+async function onChat(me, msg) {
+  const text = cleanChat(msg.text);
+  if (!text) return;
+  if (!chatAllowed(me)) { send(me.ws, { t: 'chat', ch: 'system', text: 'Easy there, captain. Wait a moment before speaking again.' }); return; }
+  const line = { t: 'chat', ch: msg.ch === 'friends' ? 'friends' : 'global', from: me.name, user: me.username ?? null, text, at: Date.now() };
+  if (line.ch === 'global') {
+    history.push(line);
+    if (history.length > 30) history.shift();
+    const data = JSON.stringify(line);
+    for (const sea of seas.values()) for (const s of sea.sailors.values()) if (s.ws.readyState === 1) s.ws.send(data);
+  } else {
+    if (!me.key) { send(me.ws, { t: 'chat', ch: 'system', text: 'Sign in to an account to chat with friends.' }); return; }
+    const keys = await friendKeys(me.key);
+    notify([me.key, ...keys], line);
+  }
+}
+
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 
 wss.on('connection', (ws) => {
@@ -125,8 +158,20 @@ wss.on('connection', (ws) => {
       }
       sea = target;
       id = nextId++;
-      const sailor = { id, ws, name: cleanName(msg.name), look: cleanLook(msg.look), state: null };
+      const sailor = { id, ws, name: cleanName(msg.name), look: cleanLook(msg.look), state: null, key: null, username: null };
       sea.sailors.set(id, sailor);
+      // A signed-in sailor: register them as online and tell their friends.
+      if (msg.token) {
+        const seaCode = sea.code;
+        userFromToken(msg.token).then(async (u) => {
+          if (!u || !sea || sea.sailors.get(id) !== sailor) return;
+          sailor.key = u.key;
+          sailor.username = u.username;
+          sailor.conn = { ws, name: sailor.name, sea: seaCode };
+          addOnline(u.key, sailor.conn);
+          notify(await friendKeys(u.key), { t: 'friends' });
+        });
+      }
       send(ws, {
         t: 'welcome',
         id,
@@ -134,6 +179,7 @@ wss.on('connection', (ws) => {
         dayMs: DAY_MS,
         clock: (Date.now() - sea.born) % DAY_MS,
         sailors: [...sea.sailors.values()].filter((s) => s.id !== id).map((s) => ({ id: s.id, name: s.name, look: s.look, state: s.state })),
+        chat: history,
       });
       broadcast(sea, { t: 'join', id, name: sailor.name, look: sailor.look }, id);
       return;
@@ -156,6 +202,8 @@ wss.on('connection', (ws) => {
       hitShark(sea, me, msg, broadcast);
     } else if (msg.t === 'hitMon') {
       hitMonster(sea, me, msg, broadcast);
+    } else if (msg.t === 'chat') {
+      onChat(me, msg).catch(() => {});
     } else if (msg.t === 'ping') {
       send(ws, { t: 'pong', c: msg.c, clock: (Date.now() - sea.born) % DAY_MS });
     }
@@ -163,6 +211,11 @@ wss.on('connection', (ws) => {
 
   const leave = () => {
     if (!sea) return;
+    const me = sea.sailors.get(id);
+    if (me?.key && me.conn) {
+      removeOnline(me.key, me.conn);
+      friendKeys(me.key).then((keys) => notify(keys, { t: 'friends' })).catch(() => {});
+    }
     sea.sailors.delete(id);
     broadcast(sea, { t: 'leave', id });
     if (sea.sailors.size === 0 && sea.code !== 'PUBLIC') seas.delete(sea.code);

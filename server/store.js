@@ -27,6 +27,7 @@ class FileStore {
     if (fs.existsSync(this.file)) this.data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
     this.data.users ??= {};
     this.data.sessions ??= {};
+    this.data.friends ??= [];
     setInterval(() => this.flush(), 2000).unref();
     const bye = () => { this.flush(); process.exit(0); };
     process.once('SIGINT', bye);
@@ -58,6 +59,32 @@ class FileStore {
   async getSession(id) { return this.data.sessions[id] ?? null; }
   async putSession(id, session) { this.data.sessions[id] = session; this.dirty = true; }
   async dropSession(id) { delete this.data.sessions[id]; this.dirty = true; }
+  // Friends: rows of { a (who asked), b (who was asked), status: 'pending' | 'accepted', since }.
+  async listFriends(key) {
+    return this.data.friends.filter((f) => f.a === key || f.b === key).map((f) => {
+      const other = f.a === key ? f.b : f.a;
+      return { key: other, username: this.data.users[other]?.username ?? other, status: f.status, outgoing: f.a === key, since: f.since };
+    });
+  }
+  async getFriend(a, b) { return this.data.friends.find((f) => (f.a === a && f.b === b) || (f.a === b && f.b === a)) ?? null; }
+  async addFriendRequest(a, b, now) {
+    if (await this.getFriend(a, b)) return false;
+    this.data.friends.push({ a, b, status: 'pending', since: now });
+    this.dirty = true;
+    return true;
+  }
+  async acceptFriend(from, to, now) {
+    const f = this.data.friends.find((r) => r.a === from && r.b === to && r.status === 'pending');
+    if (!f) return false;
+    f.status = 'accepted'; f.since = now; this.dirty = true;
+    return true;
+  }
+  async removeFriend(a, b) {
+    const n = this.data.friends.length;
+    this.data.friends = this.data.friends.filter((f) => !((f.a === a && f.b === b) || (f.a === b && f.b === a)));
+    this.dirty ||= this.data.friends.length !== n;
+    return this.data.friends.length !== n;
+  }
   async sweep(now) {
     for (const [id, s] of Object.entries(this.data.sessions)) if (s.expires < now) { delete this.data.sessions[id]; this.dirty = true; }
   }
@@ -95,7 +122,15 @@ class PgStore {
         id text primary key,
         user_key text not null references soa_users(key) on delete cascade,
         expires bigint not null
-      );`);
+      );
+      create table if not exists soa_friends (
+        a text not null references soa_users(key) on delete cascade,
+        b text not null references soa_users(key) on delete cascade,
+        status text not null,
+        since bigint not null,
+        primary key (a, b)
+      );
+      create index if not exists soa_friends_b on soa_friends (b);`);
     } catch (e) {
       await this.pool.end().catch(() => {});
       throw e;
@@ -129,6 +164,32 @@ class PgStore {
   }
   async dropSession(id) { await this.pool.query('delete from soa_sessions where id = $1', [id]); }
   async sweep(now) { await this.pool.query('delete from soa_sessions where expires < $1', [now]); }
+
+  // Friends: a asked b; status 'pending' until b accepts.
+  async listFriends(key) {
+    const r = await this.pool.query(
+      `select f.a, f.b, f.status, f.since, u.username from soa_friends f
+       join soa_users u on u.key = case when f.a = $1 then f.b else f.a end
+       where f.a = $1 or f.b = $1`, [key]);
+    return r.rows.map((x) => ({ key: x.a === key ? x.b : x.a, username: x.username, status: x.status, outgoing: x.a === key, since: Number(x.since) }));
+  }
+  async getFriend(a, b) {
+    const r = await this.pool.query('select a, b, status from soa_friends where (a = $1 and b = $2) or (a = $2 and b = $1)', [a, b]);
+    return r.rows[0] ?? null;
+  }
+  async addFriendRequest(a, b, now) {
+    if (await this.getFriend(a, b)) return false;
+    const r = await this.pool.query("insert into soa_friends (a, b, status, since) values ($1, $2, 'pending', $3) on conflict do nothing", [a, b, now]);
+    return r.rowCount === 1;
+  }
+  async acceptFriend(from, to, now) {
+    const r = await this.pool.query("update soa_friends set status = 'accepted', since = $3 where a = $1 and b = $2 and status = 'pending'", [from, to, now]);
+    return r.rowCount === 1;
+  }
+  async removeFriend(a, b) {
+    const r = await this.pool.query('delete from soa_friends where (a = $1 and b = $2) or (a = $2 and b = $1)', [a, b]);
+    return r.rowCount > 0;
+  }
 }
 
 export function makeStore() {

@@ -46,6 +46,11 @@
       <div id="toast"></div>
       <div id="crosshair"></div>
       <div id="help-tip">Esc / Tab  controls &amp; settings</div>
+      <div id="chat">
+        <div id="chat-log"></div>
+        <div id="chat-bar" class="hidden"><button id="chat-ch" class="ch-global">Global</button><input id="chat-input" maxlength="160" autocomplete="off" spellcheck="false" /></div>
+        <div id="chat-hint">Enter  chat</div>
+      </div>
     </div>
 
     <div id="menu" class="hidden">
@@ -70,6 +75,7 @@
               <tr><td>P</td><td>Photo mode (hide the interface)</td></tr>
               <tr><td>M</td><td>Sea chart (map)</td></tr>
               <tr><td>N</td><td>Mute</td></tr>
+              <tr><td>Enter</td><td>Chat · Tab switches Global / Friends</td></tr>
             </table>
           </div>
           <div>
@@ -90,6 +96,10 @@
               <span>Volume</span>
               <input id="volume" type="range" min="0" max="100" value="80" />
             </div>
+            <h3>Friends</h3>
+            <div id="friend-form" class="hidden"><input id="friend-name" maxlength="20" placeholder="Account name" autocomplete="off" spellcheck="false" /><button id="friend-add">Add</button></div>
+            <div id="friend-note"></div>
+            <ul id="friend-list"></ul>
             <h3>Discovered islands</h3>
             <ul id="discovered"></ul>
             <h3>Bestiary</h3>

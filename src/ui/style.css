@@ -118,7 +118,7 @@ html, body {
 
 #crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; background: rgba(255,255,255,.7); transform: translate(-2px, -2px); display: none; }
 #hud.fp #crosshair { display: block; }
-#help-tip { position: absolute; bottom: 10px; left: 14px; font-family: 'Silkscreen', monospace; font-size: 13px; opacity: 0.8; transition: opacity 1s, color 1s; text-shadow: 1px 1px 0 #000; }
+#help-tip { position: absolute; bottom: 8px; left: 14px; font-family: 'Silkscreen', monospace; font-size: 13px; opacity: 0.8; transition: opacity 1s, color 1s; text-shadow: 1px 1px 0 #000; }
 
 /* ── Panels ── */
 .panel, .title-card {
@@ -311,3 +311,35 @@ input[type=password] { display: block; width: 100%; padding: 7px 9px; font: inhe
 #talk-line .hl { color: #b8761e; font-weight: 700; }
 #talk-line kbd { display: inline-block; min-width: 1.5em; padding: 0 5px; margin: 0 1px; border: 2px solid #6a4a2a; border-bottom-width: 3px; border-radius: 4px; background: #fff6e0; font-family: 'Silkscreen', monospace; font-size: 13px; line-height: 1.35; text-align: center; color: #3a2614; }
 @keyframes talk-word { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* Chat, bottom left above the help tip. */
+#chat { position: absolute; left: 14px; bottom: 30px; width: 380px; max-width: 70vw; font-size: 14px; }
+#chat-log { max-height: 190px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+#chat.open #chat-log { overflow-y: auto; pointer-events: auto; background: rgba(8, 12, 24, .45); border-radius: 4px; }
+.chat-line { padding: 1px 6px; text-shadow: 1px 1px 0 #000; line-height: 1.35; overflow-wrap: anywhere; transition: opacity 1.5s; }
+.chat-line.old { opacity: 0; }
+#chat.open .chat-line.old { opacity: .85; }
+.chat-line .tag { font-family: 'Silkscreen', monospace; font-size: 10px; margin-right: 5px; padding: 0 3px; border-radius: 2px; background: rgba(255,255,255,.15); }
+.chat-line.ch-friends .tag { background: rgba(110, 220, 140, .35); }
+.chat-line b { color: #ffd27a; font-weight: 400; }
+.chat-line.ch-friends b { color: #8ff0a8; }
+.chat-line.ch-system { color: #b8c6d8; font-style: italic; }
+#chat-bar { display: flex; gap: 6px; margin-top: 4px; pointer-events: auto; }
+#chat-bar.hidden, #chat-hint.hidden { display: none; }
+#chat-ch { font-family: 'Silkscreen', monospace; font-size: 11px; border: 0; border-radius: 3px; padding: 4px 8px; cursor: pointer; color: #1a1208; background: #ffd27a; }
+#chat-ch.ch-friends { background: #8ff0a8; }
+#chat-input { flex: 1; font: inherit; color: #fff; background: rgba(8, 12, 24, .75); border: 1px solid rgba(255,255,255,.3); border-radius: 3px; padding: 4px 8px; outline: none; }
+#chat-hint { font-family: 'Silkscreen', monospace; font-size: 11px; opacity: .55; padding: 2px 6px; text-shadow: 1px 1px 0 #000; }
+
+/* Friends, in the ship's log. */
+#friend-form { display: flex; gap: 6px; margin: 4px 0; }
+#friend-form.hidden { display: none; }
+#friend-name { flex: 1; font: inherit; padding: 3px 6px; }
+#friend-note { font-size: 12px; opacity: .8; min-height: 1em; }
+#friend-list { list-style: none; padding: 0; margin: 4px 0; }
+#friend-list li { display: flex; align-items: center; gap: 6px; }
+#friend-list .dot { width: 8px; height: 8px; border-radius: 50%; background: #9a8a70; flex: none; }
+#friend-list .dot.on { background: #3cba5c; box-shadow: 0 0 4px #3cba5c; }
+#friend-list .state { font-size: 12px; opacity: .7; flex: 1; }
+#friend-list .link.yes { color: #2a7a3a; }
+#friend-list .link.no { color: #9a3a2a; }

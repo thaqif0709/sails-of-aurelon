@@ -8,10 +8,14 @@
 //   POST /api/logout    (Bearer token)          -> { ok }
 //   GET  /api/me        (Bearer token)          -> { username, save }
 //   PUT  /api/save      (Bearer token) { save } -> { ok, updated }
+//   GET  /api/friends   (Bearer token)          -> { friends: [{ username, status, online, sea }] }
+//   POST /api/friends/add | accept | remove  (Bearer token) { username } -> { ok, friends }
+//     status: 'friends', 'incoming' (they asked you) or 'outgoing' (you asked them).
 
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { makeStore } from './store.js';
+import { isOnline, seaOf, notify } from './presence.js';
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 30;
@@ -62,6 +66,37 @@ async function sessionUser(req) {
   if (!s || s.expires < Date.now()) return null;
   const user = await store.getUser(s.user);
   return user ? { key: s.user, user, tokenId: sha(m[1]) } : null;
+}
+
+/** For the sea server: the account behind a session token, or null. */
+export async function userFromToken(token) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
+  try {
+    await ready();
+    const s = await store.getSession(sha(token));
+    if (!s || s.expires < Date.now()) return null;
+    const user = await store.getUser(s.user);
+    return user ? { key: s.user, username: user.username } : null;
+  } catch { return null; }
+}
+
+/** For the sea server: the keys of someone's accepted friends. */
+export async function friendKeys(key) {
+  try {
+    await ready();
+    return (await store.listFriends(key)).filter((f) => f.status === 'accepted').map((f) => f.key);
+  } catch { return []; }
+}
+
+const MAX_FRIENDS = 100;
+async function friendList(key) {
+  const rows = await store.listFriends(key);
+  return rows.map((f) => ({
+    username: f.username,
+    status: f.status === 'accepted' ? 'friends' : f.outgoing ? 'outgoing' : 'incoming',
+    online: f.status === 'accepted' && isOnline(f.key),
+    sea: f.status === 'accepted' ? seaOf(f.key) : null,
+  })).sort((a, b) => Number(b.status === 'incoming') - Number(a.status === 'incoming') || Number(b.online) - Number(a.online) || a.username.localeCompare(b.username));
 }
 
 // A small sliding-window limit on login and register attempts, per address.
@@ -136,6 +171,34 @@ export async function handleApi(req, res, url) {
     }
     const who = await sessionUser(req);
     if (!who) return send(res, 401, { error: 'Please log in again.' }), true;
+    if (route === 'GET /api/friends') return send(res, 200, { friends: await friendList(who.key) }), true;
+    if (route === 'POST /api/friends/add' || route === 'POST /api/friends/accept' || route === 'POST /api/friends/remove') {
+      const body = await readJson(req);
+      const name = String(body.username || '').trim();
+      if (!USERNAME.test(name)) return send(res, 400, { error: 'No sailor by that name.' }), true;
+      const other = name.toLowerCase();
+      if (other === who.key) return send(res, 400, { error: "You can't befriend yourself, captain." }), true;
+      const now = Date.now();
+      if (route === 'POST /api/friends/add') {
+        const them = await store.getUser(other);
+        if (!them) return send(res, 404, { error: 'No sailor by that name.' }), true;
+        const existing = await store.getFriend(who.key, other);
+        if (existing) {
+          // They already asked you: adding them back accepts.
+          if (existing.status === 'pending' && existing.a === other) await store.acceptFriend(other, who.key, now);
+          else return send(res, 409, { error: existing.status === 'accepted' ? 'You are already friends.' : 'Request already sent.' }), true;
+        } else {
+          if ((await store.listFriends(who.key)).length >= MAX_FRIENDS) return send(res, 400, { error: 'Your friends list is full.' }), true;
+          await store.addFriendRequest(who.key, other, now);
+        }
+      } else if (route === 'POST /api/friends/accept') {
+        if (!(await store.acceptFriend(other, who.key, now))) return send(res, 404, { error: 'No request from that sailor.' }), true;
+      } else {
+        await store.removeFriend(who.key, other);
+      }
+      notify([other], { t: 'friends' });
+      return send(res, 200, { ok: true, friends: await friendList(who.key) }), true;
+    }
     if (route === 'GET /api/me') return send(res, 200, { username: who.user.username, save: who.user.save }), true;
     if (route === 'POST /api/logout') {
       await store.dropSession(who.tokenId);

@@ -34,6 +34,7 @@ import { lightPool } from './world/hub/glow';
 import { Account } from './net/account';
 import { SeaChart } from './ui/chart';
 import { Minimap } from './ui/minimap';
+import { Social } from './ui/social';
 
 // ───────────────────────── setup ─────────────────────────
 
@@ -188,9 +189,12 @@ const link = new SeaLink({
     seaName = code;
     for (const r of [...remotes.keys()]) removeRemote(r);
     for (const s of sailors) addRemote(s);
+    social.clearLog();
   },
   join(info) { addRemote(info); toast(`${info.name}`, 'A sail on the horizon', 3500); },
   leave(id) { removeRemote(id); },
+  chat(line) { social.add(line); },
+  friends() { void social.refresh(); },
   sharks(list) { sharks.receive(list); },
   sharkEvents(list) { sharks.apply(list); },
   monsters(list) { monsters.receive(list); },
@@ -289,6 +293,7 @@ function openMenu(open: boolean) {
   if (open) {
     input.release();
     renderQuestMenu();
+    void social.refresh();
     const list = $('discovered');
     list.innerHTML = '';
     const found = ISLANDS.filter((i) => discovered.has(i.name));
@@ -321,6 +326,8 @@ function openMenu(open: boolean) {
 $('menu-close').onclick = () => openMenu(false);
 window.addEventListener('keydown', (e) => {
   if (!playing) return;
+  if (social.typing) return;
+  if (e.code === 'Enter' && !talking() && !panelOpen()) { e.preventDefault(); social.open(); return; }
   if (talking()) {
     if (['KeyE', 'Space', 'Enter'].includes(e.code)) { e.preventDefault(); nextTalk(); }
     return;
@@ -417,6 +424,15 @@ setGfx(gfx);
 // ───────────────────────── saving & accounts ─────────────────────────
 
 const account = new Account();
+link.token = () => account.sessionToken;
+const social = new Social(account, (m) => link.send(m), {
+  focus(on) {
+    input.enabled = !on && playing && !panelOpen();
+    if (on) input.release();
+  },
+  toast: (a, b) => toast(a, b, 5000),
+  feed: (t) => feed(t, 'new'),
+});
 function persist() {
   saveLocal(save);
   account.queue(save);
@@ -1718,6 +1734,7 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
   // Whose progress this browser holds, so it never passes from one account to another.
   const OWNER = 'soa.owner';
   const freshProgress = () => adoptSave({ ...save, gold: 0, items: {}, upgrades: {}, discovered: [], bestiary: {}, looted: {}, buffs: {}, hullDamage: 0, quest: { step: 0, n: 0 }, updated: 0 });
+  let friendsFor: string | null | undefined;
   account.onChange = () => {
     if (account.signedIn) localStorage.setItem(OWNER, account.username!.toLowerCase());
     $('set-sail').classList.toggle('locked', needAccount && !account.signedIn);
@@ -1725,6 +1742,7 @@ $('status-line').textContent = 'Best with headphones. Sail together: share a sea
     inn.classList.toggle('hidden', !account.signedIn);
     $('acct-name').textContent = account.username ?? '';
     $('acct-sync').textContent = syncText[account.status];
+    if (account.username !== friendsFor) { friendsFor = account.username; void social.refresh(); }
   };
   const go = async (create: boolean) => {
     msg.textContent = '';
