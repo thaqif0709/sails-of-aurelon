@@ -80,10 +80,9 @@ scene.add(hemi);
 // a cool rim from behind, and a pool of light on the deck, strongest after dark so the
 // colours you pick can be seen. They stay in the scene (at 0 in play) so shaders don't rebuild.
 const studioKey = new THREE.SpotLight('#fff0d8', 0, 9, 0.3, 0.7, 1.4);
-const studioRim = new THREE.PointLight('#a8c4ff', 0, 8, 1.6);
 const studioPool = lightPool('#fff2d6', 3.2);
 studioPool.mesh.visible = false;
-scene.add(studioKey, studioKey.target, studioRim, studioPool.mesh);
+scene.add(studioKey, studioKey.target, studioPool.mesh);
 let studioLevel = 0;
 /** at: the captain's feet; facing: the way they face; want: 0 in play, 1 close-up, less when wide. */
 function updateStudio(dt: number, at: THREE.Vector3, facing: THREE.Vector3, want: number) {
@@ -92,13 +91,11 @@ function updateStudio(dt: number, at: THREE.Vector3, facing: THREE.Vector3, want
   studioLevel += (target - studioLevel) * Math.min(1, dt * 3);
   const on = studioLevel > 0.01;
   studioPool.mesh.visible = on;
-  if (!on) { studioKey.intensity = studioRim.intensity = 0; return; }
+  if (!on) { studioKey.intensity = 0; return; }
   const side = new THREE.Vector3(-facing.z, 0, facing.x);
   studioKey.position.copy(at).addScaledVector(facing, 3.2).addScaledVector(side, -1.2).setY(at.y + 4.2);
   studioKey.target.position.copy(at).setY(at.y + 1.0);
   studioKey.intensity = 12 * studioLevel;
-  studioRim.position.copy(at).addScaledVector(facing, -1.4).addScaledVector(side, 0.8).setY(at.y + 2.2);
-  studioRim.intensity = 2.5 * studioLevel;
   studioPool.mesh.position.copy(at).setY(at.y + 0.04);
   studioPool.mat.opacity = 0.22 * studioLevel;
 }
