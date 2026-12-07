@@ -283,7 +283,11 @@ export function palmGeometry(seed = 3): THREE.BufferGeometry {
 
 // ───────────────────────── stones and beach things ─────────────────────────
 
-/** A rock with moss on its upward faces. */
+/**
+ * A rock: a lumpy dodecahedron with cracks and pale scratches on its sides. A mossy rock
+ * has moss on its upward faces, and in the moss tiny plants: cushions, grass tufts, clover
+ * and the odd flower. All one mesh. Colours are bright because instances are tinted grey.
+ */
 export function rockGeometry(seed: number, moss: boolean): THREE.BufferGeometry {
   const r = rng(seed);
   const g = new THREE.DodecahedronGeometry(1.4, 0);
@@ -299,8 +303,157 @@ export function rockGeometry(seed: number, moss: boolean): THREE.BufferGeometry 
   }
   g.scale(1.3, 0.8, 1);
   g.translate(0, 0.3, 0);
-  const mossC = new THREE.Color('#6b9a48');
-  return paint(g, (_y, i, ny) => (moss && ny > 0.62 ? mossC : grey(0.92 + ((i * 37) % 7) * 0.025)));
+  const LIFT = 1.6; // instances are tinted about 0.55 grey
+  const col = (hex: string, k = LIFT) => new THREE.Color(hex).multiplyScalar(k);
+  const mossA = col('#7cb04e', 1.9), mossB = col('#92bc5a', 1.9), mossC = col('#68a046', 1.9);
+  const MOSS_UP = 0.62;
+  const base = paint(g, (_y, i, ny) => {
+    if (moss && ny > MOSS_UP) return [mossA, mossB, mossC][(i * 7 + seed) % 3];
+    // A softer, patchy edge: moss creeping just over the rim.
+    if (moss && ny > 0.35 && (i * 13 + seed) % 3 === 0) return mossC.clone().lerp(grey(0.95), 0.45);
+    return grey(0.92 + ((i * 37) % 7) * 0.025);
+  });
+
+  // Detail goes in a soup of loose triangles: position, normal, colour.
+  const P: number[] = [], N: number[] = [], C: number[] = [];
+  const V = THREE.Vector3;
+  const _e1 = new V(), _e2 = new V();
+  /** A triangle that faces along n (its winding is fixed to match). Plants show both sides. */
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, k: THREE.Color, n: THREE.Vector3, both = false) => {
+    const flip = _e1.subVectors(b, a).cross(_e2.subVectors(c, a)).dot(n) < 0;
+    const order = flip ? [a, c, b] : [a, b, c];
+    for (const v of order) { P.push(v.x, v.y, v.z); N.push(n.x, n.y, n.z); C.push(k.r, k.g, k.b); }
+    if (both) for (const v of [order[0], order[2], order[1]]) { P.push(v.x, v.y, v.z); N.push(n.x, n.y, n.z); C.push(k.r, k.g, k.b); }
+  };
+  const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, k: THREE.Color, n: THREE.Vector3) => { tri(a, b, c, k, n); tri(a, c, d, k, n); };
+  const bp = base.getAttribute('position');
+  const faces: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; n: THREE.Vector3; area: number }[] = [];
+  for (let k = 0; k < bp.count; k += 3) {
+    const a = new V().fromBufferAttribute(bp, k), b = new V().fromBufferAttribute(bp, k + 1), c = new V().fromBufferAttribute(bp, k + 2);
+    const n = new V().subVectors(b, a).cross(new V().subVectors(c, a));
+    const area = n.length() / 2;
+    if (area < 1e-4) continue;
+    faces.push({ a, b, c, n: n.normalize(), area });
+  }
+  const inFace = (f: (typeof faces)[number]) => {
+    let u = r(), v = r();
+    if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    return f.a.clone().addScaledVector(new V().subVectors(f.b, f.a), u).addScaledVector(new V().subVectors(f.c, f.a), v);
+  };
+  /** Is p inside face f, at least `m` in from its edges (barycentric)? */
+  const inside = (f: (typeof faces)[number], p: THREE.Vector3, m = 0.04) => {
+    const v0 = new V().subVectors(f.b, f.a), v1 = new V().subVectors(f.c, f.a), v2 = new V().subVectors(p, f.a);
+    const d00 = v0.dot(v0), d01 = v0.dot(v1), d11 = v1.dot(v1), d20 = v2.dot(v0), d21 = v2.dot(v1);
+    const den = d00 * d11 - d01 * d01;
+    const v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
+    return v > m && w > m && v + w < 1 - m;
+  };
+  /** A thin strip on a face from p along dir (in the face plane), lifted off it a hair. */
+  const strip = (f: (typeof faces)[number], p: THREE.Vector3, dir: THREE.Vector3, len: number, w: number, k: THREE.Color) => {
+    const side = new V().crossVectors(f.n, dir).normalize().multiplyScalar(w / 2);
+    const lift = f.n.clone().multiplyScalar(0.012);
+    const a = p.clone().add(lift), b = p.clone().addScaledVector(dir, len).add(lift);
+    quad(a.clone().sub(side), a.clone().add(side), b.clone().add(side), b.clone().sub(side), k, f.n);
+    return b.sub(lift);
+  };
+  const sides = faces.filter((f) => Math.abs(f.n.y) < (moss ? 0.34 : 0.7));
+  // Cracks: dark, jagged, three or four kinks long.
+  const crackC = grey(0.42), scratchC = grey(1.3);
+  for (let k = 0; k < 10 && sides.length; k++) {
+    const f = sides[Math.floor(r() * sides.length)];
+    let p = f.a.clone().add(f.b).add(f.c).divideScalar(3).lerp(inFace(f), 0.6);
+    const t = new V().subVectors(f.b, f.a).normalize();
+    const u = new V().crossVectors(f.n, t);
+    const ang = r() * Math.PI * 2;
+    const segs = 3 + Math.floor(r() * 3);
+    for (let s = 0; s < segs; s++) {
+      const a = ang + (r() - 0.5) * 1.1;
+      const dir = t.clone().multiplyScalar(Math.cos(a)).addScaledVector(u, Math.sin(a));
+      let len = 0.16 + r() * 0.18;
+      while (len > 0.03 && !inside(f, p.clone().addScaledVector(dir, len))) len *= 0.5;
+      if (len <= 0.03) break; // reached the face's edge
+      p = strip(f, p, dir, len, 0.055 - s * 0.008, crackC);
+    }
+  }
+  // Scratches: pale, straight, in little parallel sets, as if something dragged past.
+  for (let k = 0; k < 3 && sides.length; k++) {
+    const f = sides[Math.floor(r() * sides.length)];
+    const p = f.a.clone().add(f.b).add(f.c).divideScalar(3).lerp(inFace(f), 0.5);
+    const t = new V().subVectors(f.c, f.a).normalize();
+    const u = new V().crossVectors(f.n, t);
+    const a = r() * Math.PI;
+    const dir = t.clone().multiplyScalar(Math.cos(a)).addScaledVector(u, Math.sin(a));
+    const across = new V().crossVectors(f.n, dir).normalize();
+    for (let m = 0; m < 2 + Math.floor(r() * 2); m++) {
+      const q = p.clone().addScaledVector(across, m * 0.06);
+      let len = 0.24 + r() * 0.16;
+      while (len > 0.05 && !(inside(f, q) && inside(f, q.clone().addScaledVector(dir, len)))) len *= 0.6;
+      if (len > 0.05) strip(f, q, dir, len, 0.02, scratchC);
+    }
+  }
+
+  if (moss) {
+    const up = new V(0, 1, 0);
+    const blade = [col('#8ed456', 1.9), col('#a6dc64', 1.9), col('#76b84a', 1.9), col('#bce47a', 1.9)];
+    const petals = [col('#fff6e0', 1.5), col('#ffd84a', 1.4), col('#f6a0c0', 1.4), col('#c8a8f0', 1.4)];
+    const cushion = [col('#9cd062', 1.9), col('#5f9640', 1.9), col('#b4dc70', 1.9)];
+    for (const f of faces.filter((q) => q.n.y > MOSS_UP)) {
+      const count = Math.round(f.area * 14);
+      for (let k = 0; k < count; k++) {
+        const p = inFace(f).addScaledVector(f.n, 0.004);
+        const kind = r();
+        if (kind < 0.35) {
+          // A moss cushion: a low, squashed little dome.
+          const rad = 0.05 + r() * 0.06, h = rad * (0.5 + r() * 0.4), c = cushion[Math.floor(r() * cushion.length)];
+          const n = 5, top = p.clone().addScaledVector(up, h);
+          for (let s = 0; s < n; s++) {
+            const a0 = (s / n) * Math.PI * 2, a1 = ((s + 1) / n) * Math.PI * 2;
+            const e0 = p.clone().add(new V(Math.cos(a0) * rad, 0, Math.sin(a0) * rad)), e1 = p.clone().add(new V(Math.cos(a1) * rad, 0, Math.sin(a1) * rad));
+            tri(e0, top, e1, c, new V(Math.cos((a0 + a1) / 2) * 0.5, 1, Math.sin((a0 + a1) / 2) * 0.5).normalize());
+          }
+        } else if (kind < 0.75) {
+          // A grass tuft: three or four thin blades, leaning out.
+          const nb = 3 + Math.floor(r() * 2), hgt = 0.08 + r() * 0.1;
+          for (let s = 0; s < nb; s++) {
+            const a = r() * Math.PI * 2, lean = 0.3 + r() * 0.5;
+            const w = 0.012 + r() * 0.01, dx = Math.cos(a), dz = Math.sin(a);
+            const tip = p.clone().add(new V(dx * lean * hgt, hgt * (0.7 + r() * 0.5), dz * lean * hgt));
+            const side = new V(-dz * w, 0, dx * w);
+            tri(p.clone().sub(side), p.clone().add(side), tip, blade[Math.floor(r() * blade.length)], new V(dx * 0.3, 1, dz * 0.3).normalize(), true);
+          }
+        } else if (kind < 0.88) {
+          // Clover: three round-ish leaves on a short stalk.
+          const h = 0.03 + r() * 0.03, c = blade[Math.floor(r() * 2) + 1], ctr = p.clone().addScaledVector(up, h);
+          const rot = r() * 6;
+          for (let s = 0; s < 3; s++) {
+            const a = rot + (s / 3) * Math.PI * 2, L = 0.045;
+            const o = ctr.clone().add(new V(Math.cos(a) * L, 0.006, Math.sin(a) * L));
+            const l = ctr.clone().add(new V(Math.cos(a - 0.6) * L * 0.8, 0.012, Math.sin(a - 0.6) * L * 0.8));
+            const rr = ctr.clone().add(new V(Math.cos(a + 0.6) * L * 0.8, 0.012, Math.sin(a + 0.6) * L * 0.8));
+            tri(ctr, l, o, c, up, true); tri(ctr, o, rr, c, up, true);
+          }
+          tri(p.clone().add(new V(-0.006, 0, 0)), p.clone().add(new V(0.006, 0, 0)), ctr, blade[2], up, true);
+        } else {
+          // A tiny flower: a stalk and a five-petalled star.
+          const h = 0.12 + r() * 0.1, head = p.clone().addScaledVector(up, h), c = petals[Math.floor(r() * petals.length)];
+          tri(p.clone().add(new V(-0.008, 0, 0)), p.clone().add(new V(0.008, 0, 0)), head, blade[2], new V(0, 0.3, 1).normalize(), true);
+          const R = 0.05 + r() * 0.02;
+          for (let s = 0; s < 5; s++) {
+            const a0 = (s / 5) * Math.PI * 2, a1 = a0 + 0.55;
+            tri(head, head.clone().add(new V(Math.cos(a0) * R, 0.008, Math.sin(a0) * R)), head.clone().add(new V(Math.cos(a1) * R, 0.008, Math.sin(a1) * R)), c, up, true);
+          }
+          const eye = col('#ffcc33', 1.5);
+          tri(head.clone().add(new V(-0.01, 0.014, -0.006)), head.clone().add(new V(0.01, 0.014, -0.006)), head.clone().add(new V(0, 0.014, 0.012)), eye, up, true);
+        }
+      }
+    }
+  }
+
+  const detail = new THREE.BufferGeometry();
+  detail.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  detail.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  detail.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  return P.length ? mergeGeometries([base, detail])! : base;
 }
 
 export function pebbleGeometry(): THREE.BufferGeometry {
