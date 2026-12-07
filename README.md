@@ -80,7 +80,6 @@ On the title card, pick a name, tweak your captain (skin, hair colour and style:
 | P | Photo mode (hides the HUD) |
 | M | Mute |
 | Esc or Tab | Controls, settings (pixel size, graphics, volume), discovered islands, bestiary, satchel |
-| Hold T | Fast-forward time (for watching sunsets) |
 
 With the sail furled, the ship rows slowly, which helps get off a beach.
 

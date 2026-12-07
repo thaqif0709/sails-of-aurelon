@@ -142,12 +142,11 @@ function applyProfile() {
 let dayMs = 48 * 60 * 1000;
 let clockBase = 0.22 * dayMs; // ms into the cycle at clockAt
 let clockAt = performance.now();
-let timeOffset = 0; // local "hurry time" preview
 const timeParam = params.get('t');
 if (timeParam !== null) clockBase = Number(timeParam) * dayMs;
 
 function seaClock() {
-  return clockBase + (performance.now() - clockAt) + timeOffset;
+  return clockBase + (performance.now() - clockAt);
 }
 
 const wind = { dir: new THREE.Vector2(0.6, -0.8).normalize(), strength: 0.8 };
@@ -182,7 +181,6 @@ const link = new SeaLink({
     dayMs = dms;
     clockBase = clock;
     clockAt = performance.now();
-    timeOffset = 0;
     seaName = code;
     for (const r of [...remotes.keys()]) removeRemote(r);
     for (const s of sailors) addRemote(s);
@@ -204,7 +202,7 @@ const link = new SeaLink({
   status(s) { netStatus = s; },
   clock(c) {
     // Gently correct drift.
-    const now = seaClock() - timeOffset;
+    const now = seaClock();
     if (Math.abs(now - c) > 2000) { clockBase = c; clockAt = performance.now(); }
   },
 });
@@ -865,7 +863,6 @@ function frame(now: number) {
   watchFrames(dt);
 
   // Time of day.
-  if (playing && input.held('KeyT')) timeOffset += dt * 1000 * 60;
   const clock = seaClock();
   const dayT = (((clock / dayMs) % 1) + 1) % 1;
   const dayCount = Math.floor(clock / dayMs);
@@ -1376,4 +1373,4 @@ onResize();
 requestAnimationFrame(frame);
 
 // Debug hooks for testing.
-(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { timeOffset = 0; clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs };
+(window as unknown as { soa: unknown }).soa = { renderer, scene, player, myShip, remotes, link, terrainHeight, setTime: (f: number) => { clockBase = f * dayMs; clockAt = performance.now(); }, DECK_Y, save, underwater, creatures, sharks, monsters, harpoon, account, openTrade, input, camera, marrowPos: TRADER, town, folk, townsfolk, seaClock: () => seaClock(), dayMs };
